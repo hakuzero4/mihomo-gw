@@ -1,0 +1,7 @@
+cmd/
+internal/
+go.mod
+go.sum
+*.tar.gz
+*.tgz
+docker-compose.*.yml

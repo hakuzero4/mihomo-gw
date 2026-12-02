@@ -1,0 +1,24 @@
+services:
+  mihomo-gw-test:
+    # 默认使用 GitHub Actions 构建的官方镜像；若本地自构建可改为 mihomo-gw:latest
+    image: ghcr.io/hakuzero4/mihomo-gw:latest
+    container_name: mihomo-gw-test
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+      - ENABLE_TPROXY=false
+      - EXTERNAL_PANEL_PORT=17777
+      - ZASHBOARD_PORT=19090
+      - EXTERNAL_MIXED_PORT=17890
+      - EXTERNAL_DNS_PORT=15353
+      # 可选：设置后访问 /mcp 需携带 Authorization: Bearer <token>
+      # - MCP_TOKEN=change-me
+    ports:
+      - "17777:7777/tcp"
+      - "19090:9090/tcp"
+      - "17890:7890/tcp"
+      - "17890:7890/udp"
+      - "15353:53/tcp"
+      - "15353:53/udp"
+    volumes:
+      - ./data:/data

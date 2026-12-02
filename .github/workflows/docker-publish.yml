@@ -1,0 +1,101 @@
+name: Build and Publish Docker Image
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Go 环境
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: 运行 Go 单元测试与前端静态检查
+        run: |
+          go test -v ./...
+          python3 - << 'PY'
+          import os, re, subprocess, tempfile
+          p = "panel/index.html"
+          html = open(p, "r", encoding="utf-8").read()
+          ids = set(re.findall(r'\bid="([A-Za-z0-9_-]+)"', html))
+          refs = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)|document\.getElementById\("([A-Za-z0-9_-]+)"\)', html))
+          missing = sorted({a or b for a, b in refs} - ids)
+          assert not missing, f"Missing DOM IDs: {missing}"
+          scripts = re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", html)
+          tmp = tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8")
+          tmp.write(scripts[-1])
+          tmp.close()
+          subprocess.check_call(["node", "--check", tmp.name])
+          os.unlink(tmp.name)
+          print("Frontend static check OK")
+          PY
+
+      - name: 下载离线构建资源 (mihomo / Zashboard / GeoData / MRS)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/prepare-assets.sh amd64
+
+      - name: 编译 Linux amd64 主程序
+        run: |
+          mkdir -p build
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o build/mihomo-gw ./cmd/mihomo-gw
+
+      - name: 配置 Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登录 GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 提取镜像元数据与标签
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: 构建并推送 Docker 镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

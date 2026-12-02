@@ -1,0 +1,142 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"mihomo-gw/internal/config"
+	"mihomo-gw/internal/core"
+	"mihomo-gw/internal/server"
+	"mihomo-gw/internal/tproxy"
+	"mihomo-gw/internal/updater"
+)
+
+func envStr(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func envInt(key string, def int) int {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func envBool(key string, def bool) bool {
+	if v := strings.TrimSpace(strings.ToLower(os.Getenv(key))); v != "" {
+		return v == "true" || v == "1" || v == "yes"
+	}
+	return def
+}
+
+func main() {
+	dataDir := envStr("DATA_DIR", "/data")
+	listenPort := envInt("PANEL_PORT", 7777)
+	panelHTML := envStr("PANEL_HTML", "/app/panel/index.html")
+	fallbackBin := envStr("MIHOMO_BIN", "/usr/local/bin/mihomo")
+	bundledUI := envStr("BUNDLED_UI_DIR", "/usr/share/mihomo-gw/ui")
+	enableTproxy := envBool("ENABLE_TPROXY", false)
+	mcpToken := envStr("MCP_TOKEN", "")
+
+	ports := server.PortsConfig{
+		PanelPort:     envInt("EXTERNAL_PANEL_PORT", listenPort),
+		ZashboardPort: envInt("ZASHBOARD_PORT", 9090),
+		MixedPort:     envInt("EXTERNAL_MIXED_PORT", 7890),
+		DNSPort:       envInt("EXTERNAL_DNS_PORT", 53),
+	}
+
+	store, err := config.NewStore(dataDir)
+	if err != nil {
+		log.Fatalf("init store failed: %v", err)
+	}
+
+	// Seed Zashboard static UI into /data/mihomo/ui if not present
+	uiDst := filepath.Join(dataDir, "mihomo", "ui")
+	if _, err := os.Stat(filepath.Join(uiDst, "index.html")); os.IsNotExist(err) {
+		if _, err2 := os.Stat(filepath.Join(bundledUI, "index.html")); err2 == nil {
+			if err := server.CopyDir(bundledUI, uiDst); err != nil {
+				log.Printf("warn: copy bundled UI failed: %v", err)
+			}
+		}
+	}
+
+	// Seed initial config.yaml if missing
+	if txt, err := store.ReadConfigYAML(); err != nil || strings.TrimSpace(txt) == "" {
+		st := store.GetState()
+		compiled := config.CompileYAML(&st)
+		if !compiled.Ok {
+			log.Fatalf("compile initial config failed: %s", compiled.Error)
+		}
+		if err := store.WriteConfigYAML(compiled.YAML); err != nil {
+			log.Fatalf("write initial config failed: %v", err)
+		}
+		_, _ = store.CreateSnapshot("首次启动初始基准配置", compiled.YAML)
+	}
+
+	coreMgr, err := core.NewManager(dataDir, fallbackBin)
+	if err != nil {
+		log.Fatalf("init core manager failed: %v", err)
+	}
+
+	st := store.GetState()
+	tproxyMgr := tproxy.NewManager(enableTproxy, st.AdvancedParams.TproxyPort)
+	updaterMgr := updater.NewManager(dataDir, st.AdvancedParams.MixedPort, coreMgr)
+
+	if err := coreMgr.Start(); err != nil {
+		log.Fatalf("start mihomo failed: %v", err)
+	}
+	if enableTproxy {
+		if err := tproxyMgr.Apply(); err != nil {
+			coreMgr.AddLog("tproxy", "ERROR", err.Error())
+		} else {
+			coreMgr.AddLog("tproxy", "INFO", "mounted nftables table inet mihomo_gw")
+		}
+	} else {
+		coreMgr.AddLog("tproxy", "INFO", "ENABLE_TPROXY=false: safe isolated mode active")
+	}
+
+	srv := server.New(store, coreMgr, tproxyMgr, updaterMgr, panelHTML, ports, mcpToken)
+	httpSrv := &http.Server{
+		Addr:              fmt.Sprintf(":%d", listenPort),
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	mcpAuthMode := "none"
+	if mcpToken != "" {
+		mcpAuthMode = "bearer"
+	}
+
+	go func() {
+		log.Printf("mihomo-gw listening on :%d (tproxy=%v, mcp=/mcp auth=%s)", listenPort, enableTproxy, mcpAuthMode)
+		coreMgr.AddLog("panel", "INFO", fmt.Sprintf("mihomo-gw panel listening on 0.0.0.0:%d (mcp=/mcp auth=%s)", listenPort, mcpAuthMode))
+		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("http serve failed: %v", err)
+		}
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	<-sigCh
+
+	log.Println("shutting down mihomo-gw...")
+	_ = tproxyMgr.Flush()
+	coreMgr.Stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	_ = httpSrv.Shutdown(ctx)
+}
