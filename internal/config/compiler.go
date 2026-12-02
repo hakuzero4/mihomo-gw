@@ -6,11 +6,24 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dop251/goja"
 	"gopkg.in/yaml.v3"
 )
+
+var defaultRoutingMark atomic.Int64
+
+// SetDefaultRoutingMark configures the mihomo routing-mark injected during YAML compilation
+// (used when ENABLE_TPROXY=true so host output TProxy bypasses mihomo's own outbound traffic).
+func SetDefaultRoutingMark(mark int) {
+	defaultRoutingMark.Store(int64(mark))
+}
+
+func DefaultRoutingMark() int {
+	return int(defaultRoutingMark.Load())
+}
 
 type ScriptLog struct {
 	Level string `json:"level"`
@@ -156,6 +169,9 @@ func BuildConfigMap(st *PanelState) map[string]any {
 	}
 	if p.GeoAutoUpdate {
 		cfg["geo-update-interval"] = 24
+	}
+	if mark := DefaultRoutingMark(); mark > 0 {
+		cfg["routing-mark"] = mark
 	}
 	if u, pass := strings.TrimSpace(p.MixedAuthUser), strings.TrimSpace(p.MixedAuthPass); u != "" && pass != "" {
 		cfg["authentication"] = []string{u + ":" + pass}

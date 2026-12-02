@@ -68,3 +68,25 @@ func TestMixedProxyCompileOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutingMarkCompileOption(t *testing.T) {
+	defer SetDefaultRoutingMark(0)
+	SetDefaultRoutingMark(0)
+	st := DefaultState()
+	res0 := CompileYAML(st)
+	if !res0.Ok {
+		t.Fatalf("compile failed: %s", res0.Error)
+	}
+	if strings.Contains(res0.YAML, "routing-mark:") {
+		t.Fatalf("did not expect routing-mark when default is 0:\n%s", res0.YAML)
+	}
+
+	SetDefaultRoutingMark(255)
+	res255 := CompileYAML(st)
+	if !res255.Ok {
+		t.Fatalf("compile failed: %s", res255.Error)
+	}
+	if !strings.Contains(res255.YAML, "routing-mark: 255") {
+		t.Fatalf("expected routing-mark: 255 in compiled YAML:\n%s", res255.YAML)
+	}
+}

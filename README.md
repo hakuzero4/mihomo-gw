@@ -54,7 +54,7 @@
 | **宿主机 `sysctl` 参数** | **必须开启 IPv4 转发** `net.ipv4.ip_forward=1`；同网段旁路由建议设置 `net.ipv4.conf.all.send_redirects=0` 与 `net.ipv4.conf.default.send_redirects=0` | 无要求 |
 | **Docker 网络模式** | **必须**使用 `network_mode: host` | 标准 `bridge` 网络 + `ports` 端口映射即可 |
 | **Docker Capabilities** | **必须**授予 `NET_ADMIN`、`NET_RAW`（用于下发 `nftables table inet mihomo_gw` 与 `ip rule`/`ip route` 策略路由） | **无需任何特权或 `NET_ADMIN`** |
-| **对宿主机网络影响** | 容器启动时自动挂载容器所在宿主网络命名空间的 `table inet mihomo_gw` 与策略路由（仅接管 `prerouting`，不劫持宿主机自身出站 `output`），停止时自动清理回退直连 | 仅向外暴露配置与代理端口，不改动宿主机防火墙与路由表，可与其他代理服务并行共存 |
+| **对宿主机网络影响** | 容器启动时自动挂载宿主机网络命名空间的 `table inet mihomo_gw` 与策略路由（同时接管局域网 `prerouting` 与宿主机自身出站 `output`，并自动注入 `routing-mark: 255` (`0xff`) 彻底防环路），停止时自动清理回退直连 | 仅向外暴露配置与代理端口，不改动宿主机防火墙与路由表，可与其他代理服务并行共存 |
 
 ### 生产模式宿主机一键自检命令
 

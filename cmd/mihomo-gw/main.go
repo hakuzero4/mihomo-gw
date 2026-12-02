@@ -51,6 +51,9 @@ func main() {
 	bundledUI := envStr("BUNDLED_UI_DIR", "/usr/share/mihomo-gw/ui")
 	enableTproxy := envBool("ENABLE_TPROXY", false)
 	mcpToken := envStr("MCP_TOKEN", "")
+	if enableTproxy {
+		config.SetDefaultRoutingMark(255)
+	}
 
 	ports := server.PortsConfig{
 		PanelPort:     envInt("EXTERNAL_PANEL_PORT", listenPort),
@@ -74,17 +77,25 @@ func main() {
 		}
 	}
 
-	// Seed initial config.yaml if missing
-	if txt, err := store.ReadConfigYAML(); err != nil || strings.TrimSpace(txt) == "" {
+	// Seed initial config.yaml if missing, or recompile when TProxy requires routing-mark
+	txt, cfgErr := store.ReadConfigYAML()
+	needCompile := cfgErr != nil || strings.TrimSpace(txt) == ""
+	needRoutingMark := enableTproxy && !needCompile && !strings.Contains(txt, "routing-mark:")
+	if needCompile || needRoutingMark {
 		st := store.GetState()
 		compiled := config.CompileYAML(&st)
 		if !compiled.Ok {
-			log.Fatalf("compile initial config failed: %s", compiled.Error)
+			log.Fatalf("compile config failed: %s", compiled.Error)
 		}
 		if err := store.WriteConfigYAML(compiled.YAML); err != nil {
-			log.Fatalf("write initial config failed: %v", err)
+			log.Fatalf("write config failed: %v", err)
 		}
-		_, _ = store.CreateSnapshot("首次启动初始基准配置", compiled.YAML)
+		if needCompile {
+			_, _ = store.CreateSnapshot("首次启动初始基准配置", compiled.YAML)
+		} else {
+			log.Printf("recompiled config.yaml with routing-mark: 255 for TProxy output loop prevention")
+			_, _ = store.CreateSnapshot("启用 TProxy 防环路自动注入 routing-mark", compiled.YAML)
+		}
 	}
 
 	coreMgr, err := core.NewManager(dataDir, fallbackBin)
