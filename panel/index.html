@@ -585,6 +585,71 @@
       color: var(--warn);
     }
 
+    .stat-icon.danger {
+      background: var(--danger-soft);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+
+    .tproxy-alert-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      border-radius: var(--radius);
+      border: 1px solid var(--danger-border);
+      background: var(--danger-soft);
+      color: var(--text);
+    }
+
+    .tproxy-alert-banner.visible {
+      display: flex;
+      flex-wrap: wrap;
+    }
+
+    .tproxy-alert-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .tproxy-alert-title {
+      font-weight: 700;
+      font-size: 13.5px;
+      color: var(--danger);
+    }
+
+    .tproxy-alert-desc {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      word-break: break-word;
+    }
+
+    .tproxy-check-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+    }
+
+    .tproxy-check-badges {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
     /* 分段切换器与折叠速查条 */
     .seg-control {
       display: inline-flex;
@@ -2188,6 +2253,22 @@
       </header>
 
       <main class="content">
+        <div class="tproxy-alert-banner" id="tproxyAlertBanner" role="alert">
+          <div class="tproxy-alert-left">
+            <div class="stat-icon danger" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </div>
+            <div style="min-width:0;">
+              <div class="tproxy-alert-title">TProxy 透明代理规则已失效</div>
+              <div class="tproxy-alert-desc" id="tproxyAlertReason">未检测到 nft list table inet mihomo_gw 生效规则，海外转发流量可能回退直连</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; flex-shrink:0;">
+            <button type="button" class="btn btn-sm btn-danger" id="btnBannerReapplyNft">一键重新下发规则</button>
+            <button type="button" class="btn btn-sm" id="btnBannerViewNft">查看详情</button>
+          </div>
+        </div>
+
         <!-- 1. 总览与连通性体检 -->
         <section class="view-panel active" id="view-overview">
           <div class="section-head">
@@ -2244,7 +2325,7 @@
               </div>
             </div>
             <div class="metric-cell" style="display:flex; align-items:center; gap:12px;">
-              <div class="stat-icon ok" aria-hidden="true">
+              <div class="stat-icon ok" id="cardTproxyIcon" aria-hidden="true">
                 <svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
               </div>
               <div style="min-width:0; flex:1;">
@@ -2252,7 +2333,7 @@
                   <span>透明代理</span>
                   <span class="badge ok" id="cardTproxyTag" style="margin-left:6px;">正常</span>
                 </div>
-                <div class="metric-v mono" style="font-size:14.5px; white-space:nowrap;">TProxy :7896</div>
+                <div class="metric-v mono" id="cardTproxyVal" style="font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">TProxy :7896</div>
               </div>
             </div>
           </div>
@@ -3353,7 +3434,7 @@
               </div>
               <div class="flow-node" style="border-color:var(--accent-border);">
                 <div class="flow-node-title">mihomo-gw 容器 (10.1.1.80)</div>
-                <div class="kv-desc">host 网络模式：nftables Prerouting TProxy (:7896) 接管转发流量，sniffer 嗅探域名后经选定节点出站；不碰本机出站进程</div>
+                <div class="kv-desc">host 网络模式：nftables Prerouting + Output 接管转发与本机出站，经 TProxy (:7896) 嗅探域名后分流</div>
               </div>
               <div class="flow-arrow">
                 <span>HTTP/SOCKS :7890</span>
@@ -3414,9 +3495,23 @@
             <div class="block">
               <div class="block-head">
                 <h2 class="block-title">生效中的 nftables 与策略路由</h2>
-                <span class="badge ok" id="nftRuleStateBadge">规则已挂载</span>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm" id="btnRefreshNft">刷新实检</button>
+                  <span class="badge ok" id="nftRuleStateBadge">规则已挂载</span>
+                </div>
               </div>
               <div class="block-body">
+                <div class="tproxy-check-strip" id="nftCheckStrip">
+                  <div class="tproxy-check-badges">
+                    <span class="badge ok" id="nftProbeTableBadge">nft 表：正常</span>
+                    <span class="badge ok" id="nftProbeRuleBadge">ip rule：正常</span>
+                    <span class="badge ok" id="nftProbeRouteBadge">table 100：正常</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:10px; font-size:12px; color:var(--text-muted);">
+                    <span class="mono" id="nftHitSummary">命中统计：112 包 · 8.8 KB</span>
+                    <span class="mono" id="nftCheckedAt">实检：--:--:--</span>
+                  </div>
+                </div>
                 <div class="terminal-box" id="nftRuleViewer"></div>
               </div>
             </div>
@@ -3529,6 +3624,7 @@
         currentView: "overview",
         checkingFull: false,
         tproxyActive: true,
+        tproxyStatus: null,
         logPaused: false,
         extMixedPort: 7890,
         coreVersion: "v1.19.33",
@@ -3569,7 +3665,7 @@
           { name: "7896 (TCP/UDP)", desc: "nftables TProxy 透明代理接收口", ok: true, badge: "监听中" },
           { name: "9090 (TCP)", desc: "mihomo 控制器与内置 Zashboard 面板", ok: true, badge: "监听中" },
           { name: "net.ipv4.ip_forward", desc: "Linux 内核转发与 send_redirects=0 检查", ok: true, badge: "已启用 (1)" },
-          { name: "nftables table inet mihomo_gw", desc: "极简 Prerouting 透明劫持表（不劫持本机输出）", ok: true, badge: "已挂载 (19 行)" }
+          { name: "nftables table inet mihomo_gw", desc: "Prerouting / Output 透明劫持表（已带 counter 计数）", ok: true, badge: "已挂载 · 命中 112 包" }
         ],
         components: [
           { id: "mihomo", name: "mihomo 核心", current: "v1.19.33", latest: "v1.19.35", hasUpdate: true, detail: "Mihomo Meta linux/amd64 · 自动备份旧二进制" },
@@ -3919,12 +4015,12 @@ table inet mihomo_gw {
     type filter hook prerouting priority mangle; policy accept;
     meta nfproto != ipv4 return
     meta mark 0xff return
-    iifname "lo" meta mark 0x1 meta l4proto { tcp, udp } tproxy ip to :7896 accept
+    iifname "lo" meta mark 0x1 meta l4proto { tcp, udp } counter packets 12 bytes 1024 tproxy ip to :7896 accept
     fib daddr type { local, broadcast, multicast, anycast } return
     ip daddr @lan_v4 return
     udp dport { 53, 123 } return
     tcp dport 53 return
-    meta l4proto { tcp, udp } tproxy ip to :7896 meta mark set 0x1 accept
+    meta l4proto { tcp, udp } counter packets 100 bytes 8000 tproxy ip to :7896 meta mark set 0x1 accept
   }
 
   chain output {
@@ -3935,7 +4031,7 @@ table inet mihomo_gw {
     ip daddr @lan_v4 return
     udp dport { 53, 123 } return
     tcp dport 53 return
-    meta l4proto { tcp, udp } meta mark set 0x1 accept
+    meta l4proto { tcp, udp } counter packets 12 bytes 1024 meta mark set 0x1 accept
   }
 }
 
@@ -4010,6 +4106,125 @@ table inet mihomo_gw {
         }
       }
 
+      function formatTrafficBytes(bytes) {
+        const n = Number(bytes) || 0;
+        if (n < 1024) return `${n} B`;
+        if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+        if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+        return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+      }
+
+      function renderTproxyBannerAndOverview(data) {
+        if (!data || typeof data !== "object") return;
+        const enabled = Boolean(data.tproxyEnabled ?? data.enabled);
+        const active = Boolean(data.tproxyActive ?? data.active);
+        const degraded = Boolean(data.tproxyDegraded ?? data.degraded);
+        const reason = data.tproxyReason ?? data.reason ?? "";
+        const hitPkts = Number(data.tproxyHitPackets ?? data.hitPackets ?? 0);
+        const hitBytes = Number(data.tproxyHitBytes ?? data.hitBytes ?? 0);
+        const port = (state.advancedParams && state.advancedParams.tproxyPort) || 7896;
+
+        const banner = $("tproxyAlertBanner");
+        if (banner) {
+          banner.classList.toggle("visible", enabled && degraded);
+          if (enabled && degraded && $("tproxyAlertReason")) {
+            $("tproxyAlertReason").textContent = reason || "未检测到 nftables table inet mihomo_gw 规则，透明代理可能未接管流量";
+          }
+        }
+
+        const iconEl = $("cardTproxyIcon");
+        const tagEl = $("cardTproxyTag");
+        const valEl = $("cardTproxyVal");
+        if (!tagEl || !iconEl || !valEl) return;
+
+        if (!enabled) {
+          iconEl.className = "stat-icon ok";
+          tagEl.textContent = "安全隔离";
+          tagEl.className = "badge ok";
+          valEl.textContent = `TProxy :${port} · 旁路`;
+        } else if (degraded) {
+          iconEl.className = "stat-icon danger";
+          tagEl.textContent = "规则已失效";
+          tagEl.className = "badge danger";
+          valEl.textContent = "nft 规则缺失 · 需重下发";
+        } else if (active) {
+          if (hitPkts > 0) {
+            iconEl.className = "stat-icon ok";
+            tagEl.textContent = `已命中 ${hitPkts} 包`;
+            tagEl.className = "badge ok";
+            valEl.textContent = `TProxy :${port} · ${formatTrafficBytes(hitBytes)}`;
+          } else {
+            iconEl.className = "stat-icon warn";
+            tagEl.textContent = "已挂载 · 0 命中";
+            tagEl.className = "badge warn";
+            valEl.textContent = `TProxy :${port} · 暂无命中`;
+          }
+        } else {
+          iconEl.className = "stat-icon warn";
+          tagEl.textContent = "已旁路";
+          tagEl.className = "badge warn";
+          valEl.textContent = `TProxy :${port} · 直连旁路`;
+        }
+      }
+
+      function renderTproxyDetails(tp) {
+        if (!tp || typeof tp !== "object") return;
+        state.tproxyStatus = tp;
+        state.tproxyActive = Boolean(tp.active);
+
+        const stateBadge = $("nftRuleStateBadge");
+        if (stateBadge) {
+          stateBadge.textContent = tp.modeLabel || (tp.active ? "规则已挂载" : "已旁路");
+          stateBadge.className = `badge ${tp.degraded ? "danger" : (!tp.enabled || tp.active ? "ok" : "warn")}`;
+        }
+
+        const tableBadge = $("nftProbeTableBadge");
+        const ruleBadge = $("nftProbeRuleBadge");
+        const routeBadge = $("nftProbeRouteBadge");
+        const hitEl = $("nftHitSummary");
+        const timeEl = $("nftCheckedAt");
+        const viewer = $("nftRuleViewer");
+
+        if (tp.checkedAt && timeEl) timeEl.textContent = `实检：${tp.checkedAt}`;
+
+        if (!tp.enabled) {
+          if (tableBadge) { tableBadge.textContent = "nft 表：未启用"; tableBadge.className = "badge"; }
+          if (ruleBadge) { ruleBadge.textContent = "ip rule：未启用"; ruleBadge.className = "badge"; }
+          if (routeBadge) { routeBadge.textContent = "table 100：未启用"; routeBadge.className = "badge"; }
+          if (hitEl) hitEl.textContent = "安全隔离模式（仅展示规则模板）";
+          if (viewer) viewer.textContent = tp.rulesText || nftRulesText;
+          renderTproxyBannerAndOverview(tp);
+          return;
+        }
+
+        const setItemBadge = (el, label, ok) => {
+          if (!el) return;
+          el.textContent = `${label}：${ok ? "正常" : "缺失"}`;
+          el.className = `badge ${ok ? "ok" : (tp.degraded ? "danger" : "warn")}`;
+        };
+        setItemBadge(tableBadge, "nft 表", Boolean(tp.tablePresent));
+        setItemBadge(ruleBadge, "ip rule", Boolean(tp.rulePresent));
+        setItemBadge(routeBadge, "table 100", Boolean(tp.routePresent));
+
+        if (hitEl) {
+          const pkts = Number(tp.hitPackets || 0);
+          hitEl.textContent = pkts > 0
+            ? `命中统计：${pkts} 包 · ${formatTrafficBytes(tp.hitBytes)}`
+            : "命中统计：0 命中（请核对流量是否经由本机）";
+        }
+
+        if (viewer) {
+          if (tp.tablePresent && tp.liveRulesText) {
+            viewer.textContent = tp.liveRulesText;
+          } else if (tp.degraded) {
+            viewer.textContent = `# [告警] 内核实际探测失败：${tp.reason || "table inet mihomo_gw 不存在"}\n# 请点击上方「一键重新下发规则」恢复拦截。\n\n# 预期下发规则模板：\n${tp.rulesText || nftRulesText}`;
+          } else {
+            viewer.textContent = `# [旁路] 已清理 table inet mihomo_gw，当前转发流量直连。\n\n# 规则模板：\n${tp.rulesText || nftRulesText}`;
+          }
+        }
+        renderTproxyBannerAndOverview(tp);
+      }
+
       function applyStatusTelemetry(data) {
         if (!data) return;
         $("topServiceDot").className = data.running ? "dot pulse" : "dot danger";
@@ -4035,10 +4250,7 @@ table inet mihomo_gw {
           state.splitStats = data.splitStats;
           renderDonutChart();
         }
-        if (data.tproxyLabel) {
-          $("cardTproxyTag").textContent = data.tproxyEnabled ? (data.tproxyActive ? "正常" : "旁路") : "安全隔离";
-          $("cardTproxyTag").className = `badge ${!data.tproxyEnabled || data.tproxyActive ? "ok" : "warn"}`;
-        }
+        renderTproxyBannerAndOverview(data);
         if (data.mixedPort) {
           state.extMixedPort = data.mixedPort;
         }
@@ -4202,10 +4414,8 @@ table inet mihomo_gw {
             state.portsHealth = portRes.value.results;
             renderPortHealth(false);
           }
-          if (tpRes.status === "fulfilled" && tpRes.value.rulesText) {
-            $("nftRuleViewer").textContent = tpRes.value.rulesText;
-            $("nftRuleStateBadge").textContent = tpRes.value.modeLabel;
-            $("nftRuleStateBadge").className = `badge ${!tpRes.value.enabled || tpRes.value.active ? "ok" : "warn"}`;
+          if (tpRes.status === "fulfilled" && tpRes.value) {
+            renderTproxyDetails(tpRes.value);
           }
           if (updRes.status === "fulfilled" && updRes.value.components) {
             state.components = updRes.value.components;
@@ -4224,6 +4434,10 @@ table inet mihomo_gw {
             try {
               const s = await apiFetch("/api/status");
               applyStatusTelemetry(s);
+              if (state.currentView === "network") {
+                const tp = await apiFetch("/api/tproxy/status");
+                renderTproxyDetails(tp);
+              }
               if (!state.logPaused) {
                 const lr = await apiFetch("/api/logs");
                 if (Array.isArray(lr.logs)) {
@@ -4265,6 +4479,9 @@ table inet mihomo_gw {
         state.currentView = target;
         document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-view") === target));
         document.querySelectorAll(".view-panel").forEach((p) => p.classList.toggle("active", p.id === `view-${target}`));
+        if (target === "network" && state.liveBackend && typeof refreshTproxyStatus === "function") {
+          refreshTproxyStatus(false);
+        }
         if (typeof refreshCodeEditors === "function") requestAnimationFrame(refreshCodeEditors);
       }
 
@@ -4749,14 +4966,18 @@ table inet mihomo_gw {
             </div>`).join("");
           return;
         }
-        list.innerHTML = state.portsHealth.map((p) => `
+        list.innerHTML = state.portsHealth.map((p) => {
+          const isDanger = !p.ok && /失效|未监听|未启用/.test(p.badge || "");
+          const cls = p.ok ? "ok" : (isDanger ? "danger" : "warn");
+          return `
           <div class="kv-row">
             <div class="kv-left">
               <span class="kv-name mono">${p.name}</span>
               <span class="kv-desc">${p.desc}</span>
             </div>
-            <span class="badge ${p.ok ? "ok" : "warn"}">${p.badge}</span>
-          </div>`).join("");
+            <span class="badge ${cls}">${p.badge}</span>
+          </div>`;
+        }).join("");
       }
 
       function renderUpdates() {
@@ -5635,7 +5856,7 @@ table inet mihomo_gw {
       });
 
       // 网络与 7890 混合代理 / TProxy 控制
-      $("nftRuleViewer").textContent = nftRulesText;
+      refreshTproxyStatus(false);
 
       function getMixedProxyEndpoints() {
         const p = state.advancedParams || {};
@@ -5819,14 +6040,50 @@ table inet mihomo_gw {
         copyTextToClipboard(txt, "已复制 Agent MCP JSON 配置", "复制失败，请手动复制下方配置块");
       });
 
-      $("btnReapplyNft").addEventListener("click", async () => {
+      async function refreshTproxyStatus(force = true) {
+        if (state.liveBackend) {
+          try {
+            const tp = await apiFetch(`/api/tproxy/status${force ? "?refresh=1" : ""}`);
+            renderTproxyDetails(tp);
+            if (force) {
+              showToast(
+                tp.degraded ? `TProxy 实检异常：${tp.reason}` : `TProxy 实检完成（${tp.modeLabel}）`,
+                tp.degraded ? "danger" : "ok"
+              );
+            }
+          } catch (err) {
+            if (force) showToast(`TProxy 实检失败: ${err.message}`, "danger");
+          }
+          return;
+        }
+        renderTproxyDetails({
+          enabled: true,
+          active: state.tproxyActive,
+          degraded: false,
+          tablePresent: state.tproxyActive,
+          rulePresent: state.tproxyActive,
+          routePresent: state.tproxyActive,
+          hitPackets: state.tproxyActive ? 112 : 0,
+          hitBytes: state.tproxyActive ? 9024 : 0,
+          modeLabel: state.tproxyActive ? "规则已挂载" : "已清理（直连旁路）",
+          rulesText: nftRulesText,
+          liveRulesText: state.tproxyActive ? nftRulesText : "",
+          checkedAt: nowTime()
+        });
+      }
+
+      async function reapplyTproxyRules() {
         if (state.liveBackend) {
           try {
             const res = await apiFetch("/api/tproxy/apply", { method: "POST" });
             if (res.status) {
-              $("nftRuleStateBadge").textContent = res.status.modeLabel;
-              $("nftRuleStateBadge").className = `badge ${!res.status.enabled || res.status.active ? "ok" : "warn"}`;
-              showToast(res.status.enabled ? "TProxy nftables 规则已重新下发" : res.status.modeLabel, res.status.enabled ? "ok" : "warn");
+              renderTproxyDetails(res.status);
+              showToast(
+                res.status.degraded
+                  ? `规则下发未完全生效：${res.status.reason}`
+                  : (res.status.enabled ? "TProxy nftables 规则已重新下发并验证" : res.status.modeLabel),
+                res.status.degraded ? "danger" : (res.status.enabled ? "ok" : "warn")
+              );
             }
           } catch (err) {
             showToast(`操作失败: ${err.message}`, "danger");
@@ -5835,21 +6092,35 @@ table inet mihomo_gw {
         }
         await new Promise((r) => setTimeout(r, 300));
         state.tproxyActive = true;
-        $("nftRuleStateBadge").textContent = "规则已挂载";
-        $("nftRuleStateBadge").className = "badge ok";
-        $("cardTproxyTag").textContent = "nftables 正常";
-        $("cardTproxyTag").className = "badge ok";
+        renderTproxyDetails({
+          enabled: true,
+          active: true,
+          degraded: false,
+          tablePresent: true,
+          rulePresent: true,
+          routePresent: true,
+          hitPackets: 112,
+          hitBytes: 9024,
+          modeLabel: "规则已挂载",
+          rulesText: nftRulesText,
+          liveRulesText: nftRulesText,
+          checkedAt: nowTime()
+        });
         appendLog("tproxy", "INFO", "re-applied nftables table inet mihomo_gw");
         showToast("TProxy nftables 规则与策略路由已重新下发", "ok");
-      });
+      }
+
+      $("btnReapplyNft").addEventListener("click", reapplyTproxyRules);
+      if ($("btnBannerReapplyNft")) $("btnBannerReapplyNft").addEventListener("click", reapplyTproxyRules);
+      if ($("btnBannerViewNft")) $("btnBannerViewNft").addEventListener("click", () => switchView("network"));
+      if ($("btnRefreshNft")) $("btnRefreshNft").addEventListener("click", () => refreshTproxyStatus(true));
 
       $("btnFlushNft").addEventListener("click", async () => {
         if (state.liveBackend) {
           try {
             const res = await apiFetch("/api/tproxy/flush", { method: "POST" });
             if (res.status) {
-              $("nftRuleStateBadge").textContent = res.status.modeLabel;
-              $("nftRuleStateBadge").className = "badge warn";
+              renderTproxyDetails(res.status);
               showToast(res.status.modeLabel, "warn");
             }
           } catch (err) {
@@ -5859,10 +6130,20 @@ table inet mihomo_gw {
         }
         await new Promise((r) => setTimeout(r, 250));
         state.tproxyActive = false;
-        $("nftRuleStateBadge").textContent = "已清理（直连旁路）";
-        $("nftRuleStateBadge").className = "badge warn";
-        $("cardTproxyTag").textContent = "已旁路直连";
-        $("cardTproxyTag").className = "badge warn";
+        renderTproxyDetails({
+          enabled: true,
+          active: false,
+          degraded: false,
+          tablePresent: false,
+          rulePresent: false,
+          routePresent: false,
+          hitPackets: 0,
+          hitBytes: 0,
+          modeLabel: "已清理（直连旁路）",
+          rulesText: nftRulesText,
+          liveRulesText: "",
+          checkedAt: nowTime()
+        });
         appendLog("tproxy", "WARN", "flushed nftables table inet mihomo_gw; traffic bypassed direct");
         showToast("已清理 TProxy 规则，非 CN 转发流量当前直连", "warn");
       });

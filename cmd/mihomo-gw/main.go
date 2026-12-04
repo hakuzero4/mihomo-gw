@@ -105,6 +105,9 @@ func main() {
 
 	st := store.GetState()
 	tproxyMgr := tproxy.NewManager(enableTproxy, st.AdvancedParams.TproxyPort)
+	tproxyMgr.SetOnStateChange(func(level, msg string) {
+		coreMgr.AddLog("tproxy", level, msg)
+	})
 	updaterMgr := updater.NewManager(dataDir, st.AdvancedParams.MixedPort, coreMgr)
 
 	if err := coreMgr.Start(); err != nil {

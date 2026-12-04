@@ -150,9 +150,17 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"zashboardPort":  s.extZashboardPort,
 		"mixedPort":      s.extMixedPort,
 		"dnsPort":        s.extDNSPort,
-		"tproxyEnabled":   tp.Enabled,
-		"tproxyActive":    tp.Active,
-		"tproxyLabel":     tp.ModeLabel,
+		"tproxyEnabled":      tp.Enabled,
+		"tproxyActive":       tp.Active,
+		"tproxyDegraded":     tp.Degraded,
+		"tproxyReason":       tp.Reason,
+		"tproxyTablePresent": tp.TablePresent,
+		"tproxyRulePresent":  tp.RulePresent,
+		"tproxyRoutePresent": tp.RoutePresent,
+		"tproxyHitPackets":   tp.HitPackets,
+		"tproxyHitBytes":     tp.HitBytes,
+		"tproxyCheckedAt":    tp.CheckedAt,
+		"tproxyLabel":        tp.ModeLabel,
 		"mixedEnabled":    st.AdvancedParams.MixedEnabled,
 		"allowLan":        st.AdvancedParams.AllowLan,
 		"mixedAuthEnabled": strings.TrimSpace(st.AdvancedParams.MixedAuthUser) != "" && strings.TrimSpace(st.AdvancedParams.MixedAuthPass) != "",
@@ -225,8 +233,8 @@ func (s *Server) handleDiagDomain(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDiagPorts(w http.ResponseWriter, r *http.Request) {
 	st := s.store.GetState()
-	tp := s.tproxyMgr.Status()
-	res := diag.CheckPorts(&st, tp.Enabled, tp.Active)
+	tp := s.tproxyMgr.StatusFresh()
+	res := diag.CheckPorts(&st, tp)
 	writeJSON(w, 200, map[string]any{"ok": true, "results": res})
 }
 
@@ -538,6 +546,10 @@ func (s *Server) handleUpdatesRollback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTproxyStatus(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("refresh") == "1" {
+		writeJSON(w, 200, s.tproxyMgr.StatusFresh())
+		return
+	}
 	writeJSON(w, 200, s.tproxyMgr.Status())
 }
 
@@ -546,7 +558,7 @@ func (s *Server) handleTproxyApply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	st := s.tproxyMgr.Status()
+	st := s.tproxyMgr.StatusFresh()
 	s.coreMgr.AddLog("tproxy", "INFO", "apply requested: "+st.ModeLabel)
 	writeJSON(w, 200, map[string]any{"ok": true, "status": st})
 }
@@ -556,7 +568,7 @@ func (s *Server) handleTproxyFlush(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	st := s.tproxyMgr.Status()
+	st := s.tproxyMgr.StatusFresh()
 	s.coreMgr.AddLog("tproxy", "WARN", "flush requested: "+st.ModeLabel)
 	writeJSON(w, 200, map[string]any{"ok": true, "status": st})
 }

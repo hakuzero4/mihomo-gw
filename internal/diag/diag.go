@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"mihomo-gw/internal/config"
+	"mihomo-gw/internal/tproxy"
 )
 
 type DNSCheckResult struct {
@@ -332,7 +333,7 @@ func tcpListening(port int) bool {
 	return true
 }
 
-func CheckPorts(st *config.PanelState, tproxyEnabled, tproxyActive bool) []PortHealthItem {
+func CheckPorts(st *config.PanelState, tp tproxy.Status) []PortHealthItem {
 	p := st.AdvancedParams
 	ipFwd := false
 	if b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); err == nil {
@@ -345,10 +346,22 @@ func CheckPorts(st *config.PanelState, tproxyEnabled, tproxyActive bool) []PortH
 	ctrlOk := tcpListening(9090)
 
 	tproxyBadge := "安全测试模式 (未启用)"
+	tproxyDesc := "Prerouting / Output 透明劫持规则状态"
 	tproxyOk := true
-	if tproxyEnabled {
-		if tproxyActive {
-			tproxyBadge = "已挂载"
+	if tp.Enabled {
+		if tp.Active {
+			if tp.HitPackets > 0 {
+				tproxyBadge = fmt.Sprintf("已挂载 · 命中 %d 包", tp.HitPackets)
+			} else {
+				tproxyBadge = "已挂载 · 0 命中"
+				tproxyDesc = "规则已挂载但命中为 0，请确认主路由策略路由是否指向本机"
+			}
+		} else if tp.Degraded {
+			tproxyBadge = "规则已失效"
+			tproxyOk = false
+			if strings.TrimSpace(tp.Reason) != "" {
+				tproxyDesc = tp.Reason
+			}
 		} else {
 			tproxyBadge = "已清理 (旁路)"
 			tproxyOk = false
@@ -388,7 +401,7 @@ func CheckPorts(st *config.PanelState, tproxyEnabled, tproxyActive bool) []PortH
 		},
 		{
 			Name:  "nftables mihomo_gw",
-			Desc:  "Prerouting 极简透明劫持规则状态",
+			Desc:  tproxyDesc,
 			Ok:    tproxyOk,
 			Badge: tproxyBadge,
 		},

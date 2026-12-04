@@ -260,9 +260,16 @@ func (h *Handler) buildStatusSummary() map[string]any {
 		"activeConns":     metrics.ActiveConns,
 		"dnsMode":         "redir-host · 0 Fake-IP",
 		"ports":           h.ports,
-		"tproxyEnabled":   tp.Enabled,
-		"tproxyActive":    tp.Active,
-		"tproxyLabel":     tp.ModeLabel,
+		"tproxyEnabled":      tp.Enabled,
+		"tproxyActive":       tp.Active,
+		"tproxyDegraded":     tp.Degraded,
+		"tproxyReason":       tp.Reason,
+		"tproxyTablePresent": tp.TablePresent,
+		"tproxyRulePresent":  tp.RulePresent,
+		"tproxyRoutePresent": tp.RoutePresent,
+		"tproxyHitPackets":   tp.HitPackets,
+		"tproxyHitBytes":     tp.HitBytes,
+		"tproxyLabel":        tp.ModeLabel,
 		"splitStats":      metrics.SplitStats,
 		"subscriptions":   subsSummary,
 		"customRulesCount": len(st.CustomRules),
@@ -399,8 +406,8 @@ func (h *Handler) callTool(name string, args map[string]any) (any, error) {
 			}
 			return diag.DiagnoseDomain(dom, st.AdvancedParams.DNSPort, &st), nil
 		case "ports":
-			tp := h.tproxyMgr.Status()
-			return map[string]any{"ports": diag.CheckPorts(&st, tp.Enabled, tp.Active)}, nil
+			tp := h.tproxyMgr.StatusFresh()
+			return map[string]any{"ports": diag.CheckPorts(&st, tp)}, nil
 		default:
 			return nil, fmt.Errorf("unknown diag action: %s", action)
 		}
