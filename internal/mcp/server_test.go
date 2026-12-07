@@ -207,3 +207,56 @@ func TestMCPRedactionAndTools(t *testing.T) {
 		t.Fatalf("expected script dryrun ok, got: %s", rrScript.Body.String())
 	}
 }
+
+func TestMCPCustomNodeRedaction(t *testing.T) {
+	h, store := newTestHandler(t, "")
+	st := store.GetState()
+	st.CustomNodes = []config.CustomNode{
+		{
+			ID:      "cn-1",
+			Name:    "GCP-US-Hy2",
+			Type:    "hysteria2",
+			Server:  "hy2.example.invalid",
+			Port:    443,
+			YAML:    "name: GCP-US-Hy2\ntype: hysteria2\nserver: hy2.example.invalid\nport: 443\npassword: my_super_hy2_password\nobfs: salamander\nobfs-password: my_obfs_secret",
+			Enabled: true,
+		},
+	}
+	if err := store.SaveState(st); err != nil {
+		t.Fatalf("SaveState failed: %v", err)
+	}
+	compiled := config.CompileYAML(&st)
+	if !compiled.Ok {
+		t.Fatalf("CompileYAML failed: %s", compiled.Error)
+	}
+	if err := store.WriteConfigYAML(compiled.YAML); err != nil {
+		t.Fatalf("WriteConfigYAML failed: %v", err)
+	}
+
+	rrStatus := doRPC(t, h, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      20,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      "gw_status",
+			"arguments": map[string]any{},
+		},
+	}, nil)
+	if !strings.Contains(rrStatus.Body.String(), `\"customNodesCount\": 1`) {
+		t.Fatalf("expected customNodesCount: 1 in gw_status, got: %s", rrStatus.Body.String())
+	}
+
+	rrRes := doRPC(t, h, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      21,
+		"method":  "resources/read",
+		"params":  map[string]any{"uri": "mihomo-gw://config/redacted"},
+	}, nil)
+	bodyStr := rrRes.Body.String()
+	if strings.Contains(bodyStr, "my_super_hy2_password") || strings.Contains(bodyStr, "my_obfs_secret") {
+		t.Fatalf("custom node secrets leaked in redacted config resource: %s", bodyStr)
+	}
+	if !strings.Contains(bodyStr, "REDACTED_PROXY_SECRET") {
+		t.Fatalf("expected REDACTED_PROXY_SECRET placeholder in redacted config resource: %s", bodyStr)
+	}
+}

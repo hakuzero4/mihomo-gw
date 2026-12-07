@@ -31,10 +31,11 @@ type ScriptLog struct {
 }
 
 type ScriptStats struct {
-	Subs   int `json:"subs"`
-	Groups int `json:"groups"`
-	Rules  int `json:"rules"`
-	Hosts  int `json:"hosts"`
+	Subs    int `json:"subs"`
+	Proxies int `json:"proxies"`
+	Groups  int `json:"groups"`
+	Rules   int `json:"rules"`
+	Hosts   int `json:"hosts"`
 }
 
 type ScriptRunResult struct {
@@ -80,6 +81,18 @@ func splitLines(s string) []string {
 }
 
 func BuildConfigMap(st *PanelState) map[string]any {
+	cfg, err := BuildConfigMapWithErr(st)
+	if err != nil {
+		// Fallback without custom nodes if legacy caller ignores errors
+		cp := *st
+		cp.CustomNodes = nil
+		cfgFallback, _ := BuildConfigMapWithErr(&cp)
+		return cfgFallback
+	}
+	return cfg
+}
+
+func BuildConfigMapWithErr(st *PanelState) (map[string]any, error) {
 	p := st.AdvancedParams
 	if p.MixedPort == 0 {
 		p.MixedPort = 7890
@@ -120,6 +133,79 @@ func BuildConfigMap(st *PanelState) map[string]any {
 		if m.Enabled {
 			enabledModules = append(enabledModules, m)
 		}
+	}
+
+	customGroupName := strings.TrimSpace(st.CustomNodeGroup.Name)
+	if customGroupName == "" {
+		customGroupName = "自建节点"
+	}
+
+	reservedGroupNames := map[string]bool{
+		"Proxies": true,
+		"Direct":  true,
+		"DIRECT":  true,
+		"REJECT":  true,
+	}
+	for _, rn := range regionNames {
+		reservedGroupNames[rn] = true
+	}
+	for _, m := range enabledModules {
+		if m.GroupName != "Direct" && m.GroupName != "REJECT" && strings.TrimSpace(m.GroupName) != "" {
+			reservedGroupNames[m.GroupName] = true
+		}
+	}
+
+	var customProxies []map[string]any
+	var customProxyNames []string
+	seenCustomNodeNames := map[string]bool{}
+	for _, n := range st.CustomNodes {
+		if !n.Enabled {
+			continue
+		}
+		parsed, err := ParseCustomNodeYAML(n.YAML)
+		if err != nil {
+			label := strings.TrimSpace(n.Name)
+			if label == "" {
+				label = n.ID
+			}
+			return nil, fmt.Errorf("自定义节点 %q 配置无效: %w", label, err)
+		}
+		nodeName := parsed.Name
+		if trimmedName := strings.TrimSpace(n.Name); trimmedName != "" {
+			nodeName = trimmedName
+			parsed.Raw["name"] = nodeName
+		}
+		if seenCustomNodeNames[nodeName] {
+			return nil, fmt.Errorf("存在重名自定义节点 %q", nodeName)
+		}
+		if reservedGroupNames[nodeName] || nodeName == customGroupName {
+			return nil, fmt.Errorf("自定义节点名称 %q 与内置或策略组名称冲突", nodeName)
+		}
+		seenCustomNodeNames[nodeName] = true
+		customProxies = append(customProxies, parsed.Raw)
+		customProxyNames = append(customProxyNames, nodeName)
+	}
+
+	customGroupReferenced := strings.TrimSpace(st.FinalPolicy) == customGroupName
+	if !customGroupReferenced {
+		for _, m := range enabledModules {
+			if strings.TrimSpace(m.Target) == customGroupName {
+				customGroupReferenced = true
+				break
+			}
+		}
+	}
+	if !customGroupReferenced {
+		for _, c := range st.CustomRules {
+			if c.Enabled && strings.TrimSpace(c.Pattern) != "" && strings.TrimSpace(c.Target) == customGroupName {
+				customGroupReferenced = true
+				break
+			}
+		}
+	}
+	hasCustomGroup := len(customProxyNames) > 0 || customGroupReferenced
+	if hasCustomGroup && reservedGroupNames[customGroupName] {
+		return nil, fmt.Errorf("自定义节点组名称 %q 与内置或已有策略组名称冲突", customGroupName)
 	}
 
 	cnDNS := splitComma(p.CnDNS, []string{"https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"})
@@ -250,13 +336,20 @@ func BuildConfigMap(st *PanelState) map[string]any {
 	if len(providers) > 0 {
 		cfg["proxy-providers"] = providers
 	}
+	if len(customProxies) > 0 {
+		cfg["proxies"] = customProxies
+	}
 
 	var groups []any
 	mainType := st.MainGroupMode
 	if mainType == "" {
 		mainType = "select"
 	}
-	mainProxies := append([]string{}, regionNames...)
+	var mainProxies []string
+	if hasCustomGroup {
+		mainProxies = append(mainProxies, customGroupName)
+	}
+	mainProxies = append(mainProxies, regionNames...)
 	mainProxies = append(mainProxies, "Direct")
 	mainGroup := map[string]any{
 		"name":    "Proxies",
@@ -278,6 +371,44 @@ func BuildConfigMap(st *PanelState) map[string]any {
 		"proxies": []string{"DIRECT"},
 	})
 
+	if hasCustomGroup {
+		cgType := strings.TrimSpace(st.CustomNodeGroup.Type)
+		switch cgType {
+		case "select", "url-test", "fallback":
+		default:
+			cgType = "select"
+		}
+		cgProxies := append([]string{}, customProxyNames...)
+		if len(cgProxies) == 0 {
+			cgProxies = []string{"DIRECT"}
+		}
+		cg := map[string]any{
+			"name":    customGroupName,
+			"type":    cgType,
+			"proxies": cgProxies,
+		}
+		if cgType == "url-test" || cgType == "fallback" {
+			cgURL := strings.TrimSpace(st.CustomNodeGroup.URL)
+			if cgURL == "" {
+				cgURL = "https://www.gstatic.com/generate_204"
+			}
+			cgInterval := st.CustomNodeGroup.Interval
+			if cgInterval <= 0 {
+				cgInterval = 300
+			}
+			cg["url"] = cgURL
+			cg["interval"] = cgInterval
+			if cgType == "url-test" {
+				cgTol := st.CustomNodeGroup.Tolerance
+				if cgTol <= 0 {
+					cgTol = 50
+				}
+				cg["tolerance"] = cgTol
+			}
+		}
+		groups = append(groups, cg)
+	}
+
 	for _, m := range enabledModules {
 		if m.GroupName == "Direct" || m.GroupName == "REJECT" {
 			continue
@@ -292,6 +423,9 @@ func BuildConfigMap(st *PanelState) map[string]any {
 		}
 		addCand(m.Target)
 		addCand("Proxies")
+		if hasCustomGroup {
+			addCand(customGroupName)
+		}
 		for _, rn := range regionNames {
 			addCand(rn)
 		}
@@ -359,13 +493,18 @@ func BuildConfigMap(st *PanelState) map[string]any {
 	rules = append(rules, fmt.Sprintf("MATCH,%s", finalPolicy))
 	cfg["rules"] = rules
 
-	return cfg
+	return cfg, nil
 }
 
 func countStats(cfg map[string]any) ScriptStats {
 	st := ScriptStats{}
 	if pp, ok := cfg["proxy-providers"].(map[string]any); ok {
 		st.Subs = len(pp)
+	}
+	if prx, ok := cfg["proxies"].([]any); ok {
+		st.Proxies = len(prx)
+	} else if prx2, ok := cfg["proxies"].([]map[string]any); ok {
+		st.Proxies = len(prx2)
 	}
 	if pg, ok := cfg["proxy-groups"].([]any); ok {
 		st.Groups = len(pg)
@@ -540,7 +679,13 @@ func ActiveScriptCode(st *PanelState) string {
 }
 
 func CompileYAML(st *PanelState) CompileResult {
-	base := BuildConfigMap(st)
+	base, err := BuildConfigMapWithErr(st)
+	if err != nil {
+		return CompileResult{
+			Ok:    false,
+			Error: err.Error(),
+		}
+	}
 	runRes := RunOverrideScript(base, ActiveScriptCode(st), st.ScriptEnabled)
 	if !runRes.Ok {
 		return CompileResult{

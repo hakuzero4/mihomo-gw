@@ -12,23 +12,29 @@ import (
 )
 
 var subURLPattern = regexp.MustCompile(`(?im)^([ \t]*(?:-?[ \t]*)url\s*:\s*)(["']?https?://[^\r\n]+)$`)
+var proxySecretPattern = regexp.MustCompile(`(?im)^([ \t]*(?:-[ \t]*)?(?:password|uuid|auth-str|obfs-password|private-key|token|psk)\s*:\s*)([^\r\n]+)$`)
 
-// redactConfigYAML masks HTTP/HTTPS subscription URLs and proxy authentication credentials before exposing YAML to AI agents.
+// redactConfigYAML masks HTTP/HTTPS subscription URLs, custom node secrets, and proxy authentication credentials before exposing YAML to AI agents.
 func redactConfigYAML(yamlText string) string {
 	lines := strings.Split(yamlText, "\n")
 	inProviders := false
 	inRuleProviders := false
+	inProxies := false
 	inAuth := false
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if trimmed != "" && !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
 			inProviders = strings.HasPrefix(trimmed, "proxy-providers:")
 			inRuleProviders = strings.HasPrefix(trimmed, "rule-providers:")
+			inProxies = strings.HasPrefix(trimmed, "proxies:")
 			inAuth = strings.HasPrefix(trimmed, "authentication:")
 			continue
 		}
 		if inProviders && !inRuleProviders && subURLPattern.MatchString(line) {
 			lines[i] = subURLPattern.ReplaceAllString(line, `${1}"[REDACTED_SUBSCRIPTION_URL]"`)
+		}
+		if inProxies && proxySecretPattern.MatchString(line) {
+			lines[i] = proxySecretPattern.ReplaceAllString(line, `${1}"[REDACTED_PROXY_SECRET]"`)
 		}
 		if inAuth && strings.HasPrefix(trimmed, "-") {
 			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
@@ -271,7 +277,9 @@ func (h *Handler) buildStatusSummary() map[string]any {
 		"tproxyHitBytes":     tp.HitBytes,
 		"tproxyLabel":        tp.ModeLabel,
 		"splitStats":      metrics.SplitStats,
-		"subscriptions":   subsSummary,
+		"subscriptions":    subsSummary,
+		"customNodesCount": len(st.CustomNodes),
+		"customNodeGroup":  st.CustomNodeGroup.Name,
 		"customRulesCount": len(st.CustomRules),
 		"hostsCount":      len(st.Hosts),
 		"scriptEnabled":   st.ScriptEnabled,
@@ -398,7 +406,22 @@ func (h *Handler) callTool(name string, args map[string]any) (any, error) {
 		case "dns":
 			return map[string]any{"results": diag.CheckDNS(st.AdvancedParams.DNSPort)}, nil
 		case "targets":
-			return map[string]any{"results": diag.CheckTargets(st.AdvancedParams.MixedPort, len(st.Subscriptions) > 0)}, nil
+			hasUpstream := false
+			for _, sub := range st.Subscriptions {
+				if sub.Enabled {
+					hasUpstream = true
+					break
+				}
+			}
+			if !hasUpstream {
+				for _, cn := range st.CustomNodes {
+					if cn.Enabled {
+						hasUpstream = true
+						break
+					}
+				}
+			}
+			return map[string]any{"results": diag.CheckTargets(st.AdvancedParams.MixedPort, hasUpstream)}, nil
 		case "domain":
 			dom := argStr(args, "domain")
 			if dom == "" {

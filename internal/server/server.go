@@ -94,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("/api/status", s.handleStatus)
 	mux.HandleFunc("/api/state", s.handleState)
+	mux.HandleFunc("/api/nodes/parse", s.handleParseNodes)
 
 	mux.HandleFunc("/api/diag/dns", s.handleDiagDNS)
 	mux.HandleFunc("/api/diag/targets", s.handleDiagTargets)
@@ -169,6 +170,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"connHistory":     metrics.ConnHistory,
 		"splitStats":      metrics.SplitStats,
 		"subsCount":       len(st.Subscriptions),
+		"customNodesCount": len(st.CustomNodes),
 		"mcpEnabled":      true,
 		"mcpPath":         "/mcp",
 		"mcpAuthRequired": s.mcpToken != "",
@@ -196,6 +198,26 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) handleParseNodes(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var body struct {
+		Input string `json:"input"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "invalid JSON: "+err.Error())
+		return
+	}
+	nodes, err := config.ParseProxyInput(body.Input)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "nodes": nodes})
+}
+
 func (s *Server) handleDiagDNS(w http.ResponseWriter, r *http.Request) {
 	st := s.store.GetState()
 	res := diag.CheckDNS(st.AdvancedParams.DNSPort)
@@ -205,14 +227,22 @@ func (s *Server) handleDiagDNS(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDiagTargets(w http.ResponseWriter, r *http.Request) {
 	st := s.store.GetState()
-	hasSubs := false
+	hasUpstream := false
 	for _, sub := range st.Subscriptions {
 		if sub.Enabled {
-			hasSubs = true
+			hasUpstream = true
 			break
 		}
 	}
-	res := diag.CheckTargets(st.AdvancedParams.MixedPort, hasSubs)
+	if !hasUpstream {
+		for _, cn := range st.CustomNodes {
+			if cn.Enabled {
+				hasUpstream = true
+				break
+			}
+		}
+	}
+	res := diag.CheckTargets(st.AdvancedParams.MixedPort, hasUpstream)
 	s.coreMgr.AddLog("panel", "INFO", fmt.Sprintf("completed targets TTFB probe via :%d", st.AdvancedParams.MixedPort))
 	writeJSON(w, 200, map[string]any{"ok": true, "results": res})
 }

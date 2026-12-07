@@ -2550,7 +2550,7 @@
                 <svg class="icon" viewBox="0 0 24 24"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
               </div>
               <div>
-                <div class="metric-k" style="margin-bottom:2px;"><span>机场订阅</span></div>
+                <div class="metric-k" style="margin-bottom:2px;"><span>订阅与自建节点</span></div>
                 <div class="metric-v num" id="rulesStatSubs" style="font-size:15.5px;">2 个订阅 · 68 节点</div>
               </div>
             </div>
@@ -2588,6 +2588,10 @@
             <button type="button" class="subtab-btn active" data-subtab="subs">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
               <span>订阅源</span>
+            </button>
+            <button type="button" class="subtab-btn" data-subtab="nodes">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
+              <span>自建节点</span>
             </button>
             <button type="button" class="subtab-btn" data-subtab="template">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
@@ -2681,6 +2685,112 @@
                     <button type="button" class="btn btn-primary" id="btnSaveSub">保存订阅</button>
                   </div>
                   <span class="form-error" id="subFormError" style="display:none;"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 子页签 1.5：自定义节点与自建节点组 -->
+          <div class="subtab-panel" id="subtab-nodes">
+            <div class="block" style="margin-bottom:18px;">
+              <div class="block-head">
+                <div>
+                  <h2 class="block-title">自定义节点组设置 (proxy-groups)</h2>
+                  <p class="kv-desc" style="margin-top:3px;">启用节点后将写入配置顶层 <code class="mono">proxies</code>，并自动汇总到下列策略组及 <code class="mono">Proxies</code> 主组中，与机场订阅无缝并存。</p>
+                </div>
+                <span class="badge" id="customNodeGroupBadge">未启用节点（暂不生成组）</span>
+              </div>
+              <div class="block-body">
+                <div class="form-grid-2">
+                  <div class="form-field">
+                    <label class="form-label" for="customNodeGroupName">自定义节点组名称</label>
+                    <input class="input" id="customNodeGroupName" type="text" value="自建节点" placeholder="例如: 自建节点" />
+                    <span class="form-hint">将在 Zashboard、规则模板出口、置顶规则和兜底规则中显示此组名</span>
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label" for="customNodeGroupType">节点组选点策略</label>
+                    <select class="select" id="customNodeGroupType">
+                      <option value="select" selected>手动选择 (select，适合在 Zashboard 切换单节点)</option>
+                      <option value="url-test">自动最低延迟 (url-test，自动测速优选)</option>
+                      <option value="fallback">自动故障转移 (fallback，按列表顺序容灾)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="split-grid">
+              <div class="block">
+                <div class="block-head">
+                  <h2 class="block-title">已配置的自建节点 (proxies)</h2>
+                  <span class="badge" id="customNodesCountBadge">0 个启用</span>
+                </div>
+                <div class="block-body flush">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>启用</th>
+                        <th>节点名称 / 备注</th>
+                        <th>协议</th>
+                        <th>服务器</th>
+                        <th>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody id="customNodeListBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="block">
+                <div class="block-head">
+                  <h2 class="block-title" id="customNodeFormTitle">添加自定义节点</h2>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btnResetCustomNodeForm" style="display:none;">取消编辑</button>
+                </div>
+                <div class="block-body" style="display:flex; flex-direction:column; gap:14px;">
+                  <input type="hidden" id="customNodeEditId" value="" />
+                  <div class="seg-control" role="group" aria-label="节点录入方式" style="align-self:flex-start;">
+                    <button type="button" class="seg-btn active" id="btnNodeModeUri">链接快速导入</button>
+                    <button type="button" class="seg-btn" id="btnNodeModeYaml">YAML 精细编辑</button>
+                  </div>
+
+                  <div id="nodeUriModeBox" style="display:flex; flex-direction:column; gap:12px;">
+                    <div class="form-field">
+                      <label class="form-label" for="customNodeUriInput">分享链接或 YAML（支持多行批量导入）</label>
+                      <textarea class="input mono" id="customNodeUriInput" rows="5" style="resize:vertical; line-height:1.55;" placeholder="支持 hysteria2://、hy2://、vless://、trojan://、ss://、vmess://、tuic://、socks5://、http://&#10;也可直接粘贴 Clash proxies YAML 片段"></textarea>
+                      <span class="form-hint">提示：可直接粘贴刚部署好的 Hysteria 2 分享链接，自动解析端口跳跃 mport 与 SNI</span>
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="customNodeUriNoteInput">统一备注（可选）</label>
+                      <input class="input" id="customNodeUriNoteInput" type="text" placeholder="例如: GCP 美国自建 VPS" />
+                    </div>
+                    <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+                      <button type="button" class="btn" id="btnParseUriToYaml">解析到 YAML 编辑器</button>
+                      <button type="button" class="btn btn-primary" id="btnImportNodeUris">解析并添加节点</button>
+                    </div>
+                  </div>
+
+                  <div id="nodeYamlModeBox" style="display:none; flex-direction:column; gap:12px;">
+                    <div class="form-grid-2">
+                      <div class="form-field">
+                        <label class="form-label" for="customNodeNameInput">节点显示名（同步 YAML name）</label>
+                        <input class="input" id="customNodeNameInput" type="text" placeholder="例如: GCP-US-Hy2" />
+                      </div>
+                      <div class="form-field">
+                        <label class="form-label" for="customNodeNoteInput">备注（可选）</label>
+                        <input class="input" id="customNodeNoteInput" type="text" placeholder="例如: 美西 Always Free" />
+                      </div>
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="customNodeYamlInput">Mihomo 单节点 YAML（必须包含 name、type、server、port）</label>
+                      <textarea class="input mono" id="customNodeYamlInput" rows="9" style="resize:vertical; line-height:1.55;" placeholder="name: GCP-US-Hy2&#10;type: hysteria2&#10;server: hy2.example.com&#10;port: 443&#10;ports: 20000-50000&#10;password: your_password&#10;sni: hy2.example.com"></textarea>
+                    </div>
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                      <button type="button" class="btn btn-sm" id="btnFillHy2Template">填入 Hysteria2 模板</button>
+                      <button type="button" class="btn btn-primary" id="btnSaveCustomNode">保存节点</button>
+                    </div>
+                  </div>
+
+                  <span class="form-error" id="customNodeFormError" style="display:none;"></span>
                 </div>
               </div>
             </div>
@@ -3709,6 +3819,15 @@
             updatedAt: "2 小时前"
           }
         ],
+        customNodes: [],
+        customNodeGroup: {
+          name: "自建节点",
+          type: "select",
+          url: "https://www.gstatic.com/generate_204",
+          interval: 300,
+          tolerance: 50
+        },
+        customNodeInputMode: "uri",
         regionGroups: [
           { id: "香港节点", pattern: "(?i)港|HK|Hong\\s?Kong", enabled: true },
           { id: "日本节点", pattern: "(?i)日|JP|Tokyo|Osaka|Japan", enabled: true },
@@ -4268,7 +4387,8 @@ table inet mihomo_gw {
       function applyBackendState(srvState) {
         if (!srvState || typeof srvState !== "object") return;
         [
-          "subscriptions", "regionGroups", "finalPolicy", "mainGroupMode",
+          "subscriptions", "customNodes", "customNodeGroup",
+          "regionGroups", "finalPolicy", "mainGroupMode",
           "ruleModules", "customRules", "hosts", "advancedParams",
           "scriptEnabled", "scriptSource", "scriptCode", "scriptRemoteUrl",
           "scriptRemoteInterval", "scriptRemoteSyncedAt", "scriptRemoteCode"
@@ -4277,6 +4397,15 @@ table inet mihomo_gw {
             state[k] = srvState[k];
           }
         });
+        if (!Array.isArray(state.customNodes)) state.customNodes = [];
+        if (!state.customNodeGroup || typeof state.customNodeGroup !== "object") {
+          state.customNodeGroup = { name: "自建节点", type: "select", url: "https://www.gstatic.com/generate_204", interval: 300, tolerance: 50 };
+        }
+        if (!String(state.customNodeGroup.name || "").trim()) state.customNodeGroup.name = "自建节点";
+        if (!state.customNodeGroup.type) state.customNodeGroup.type = "select";
+        if (!state.customNodeGroup.url) state.customNodeGroup.url = "https://www.gstatic.com/generate_204";
+        if (!state.customNodeGroup.interval || state.customNodeGroup.interval <= 0) state.customNodeGroup.interval = 300;
+        if (!state.customNodeGroup.tolerance || state.customNodeGroup.tolerance <= 0) state.customNodeGroup.tolerance = 50;
         const p = state.advancedParams || {};
         if (typeof p.mixedEnabled !== "boolean") p.mixedEnabled = true;
         if (typeof p.allowLan !== "boolean") p.allowLan = true;
@@ -4302,6 +4431,7 @@ table inet mihomo_gw {
         $("swSniffer").checked = p.snifferEnabled !== false;
         $("swOverride").checked = p.overrideDestination !== false;
         $("selLogLevel").value = p.logLevel || "info";
+        renderFinalPolicyOptions();
         $("finalPolicySelect").value = state.finalPolicy || "Proxies";
         $("mainGroupModeSelect").value = state.mainGroupMode || "select";
         $("swEnableScript").checked = !!state.scriptEnabled;
@@ -4311,6 +4441,7 @@ table inet mihomo_gw {
           $("scriptRemoteSyncMeta").textContent = `状态: ${state.scriptRemoteSyncedAt}`;
         }
         renderSubscriptions();
+        renderCustomNodes();
         renderTemplateModules();
         renderCustomRules();
         renderHosts();
@@ -4324,6 +4455,8 @@ table inet mihomo_gw {
         syncParamsFromUI();
         return {
           subscriptions: state.subscriptions,
+          customNodes: state.customNodes,
+          customNodeGroup: state.customNodeGroup,
           regionGroups: state.regionGroups,
           finalPolicy: state.finalPolicy,
           mainGroupMode: state.mainGroupMode,
@@ -6270,24 +6403,70 @@ table inet mihomo_gw {
         });
       });
 
+      function getCustomGroupName() {
+        return (state.customNodeGroup && String(state.customNodeGroup.name || "").trim()) || "自建节点";
+      }
+
+      function hasEnabledCustomNodes() {
+        return Array.isArray(state.customNodes) && state.customNodes.some((n) => n.enabled);
+      }
+
+      function isCustomGroupReferenced() {
+        const g = getCustomGroupName();
+        if (state.finalPolicy === g) return true;
+        if ((state.ruleModules || []).some((m) => m.enabled && m.target === g)) return true;
+        if ((state.customRules || []).some((c) => c.enabled && c.target === g)) return true;
+        return false;
+      }
+
+      function shouldOfferCustomGroup() {
+        return (Array.isArray(state.customNodes) && state.customNodes.length > 0) || isCustomGroupReferenced();
+      }
+
+      function renderFinalPolicyOptions() {
+        const sel = $("finalPolicySelect");
+        if (!sel) return;
+        const prev = state.finalPolicy || sel.value || "Proxies";
+        const customGrp = getCustomGroupName();
+        const opts = [
+          { value: "Proxies", label: "黑名单兜底：未命中直连规则一律走 Proxies（推荐）" },
+          { value: "Direct", label: "白名单直连：仅命中海外规则的流量走 Proxies，其余 Direct" },
+        ];
+        if (shouldOfferCustomGroup()) {
+          opts.push({ value: customGrp, label: `全部自建兜底：未命中直连规则一律走「${customGrp}」` });
+        }
+        sel.innerHTML = opts.map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join("");
+        if (opts.some((o) => o.value === prev)) {
+          sel.value = prev;
+        } else {
+          sel.value = "Proxies";
+          state.finalPolicy = "Proxies";
+        }
+      }
+
       function getAvailablePolicyTargets() {
         const activeRegions = state.regionGroups.filter((r) => r.enabled).map((r) => r.id);
         const modGroups = state.ruleModules
           .filter((m) => m.enabled && m.groupName !== "Direct" && m.groupName !== "REJECT")
           .map((m) => m.groupName);
-        return ["Direct", "Proxies", ...activeRegions, ...modGroups, "REJECT"];
+        const out = ["Direct", "Proxies"];
+        if (shouldOfferCustomGroup()) out.push(getCustomGroupName());
+        return [...out, ...activeRegions, ...modGroups, "REJECT"];
       }
 
       function updateRulesSummaryStats() {
         const enabledSubs = state.subscriptions.filter((s) => s.enabled);
         const totalNodes = enabledSubs.reduce((acc, s) => acc + (s.nodeCount || 0), 0);
-        $("rulesStatSubs").textContent = `${enabledSubs.length} 个订阅 · ${totalNodes} 节点`;
+        const enabledCustom = (state.customNodes || []).filter((n) => n.enabled).length;
+        $("rulesStatSubs").textContent = enabledCustom > 0
+          ? `${enabledSubs.length} 订阅 (${totalNodes}) · ${enabledCustom} 自建`
+          : `${enabledSubs.length} 个订阅 · ${totalNodes} 节点`;
         const enabledMods = state.ruleModules.filter((m) => m.enabled).length;
         $("rulesStatModules").textContent = `已启用 ${enabledMods} 个规则模块`;
         const enabledRegions = state.regionGroups.filter((r) => r.enabled).length;
         $("rulesStatRegions").textContent = `${enabledRegions} 个地区组`;
-        const enabledCustom = state.customRules.filter((c) => c.enabled).length;
-        $("rulesStatCustom").textContent = `${enabledCustom} 条生效`;
+        const enabledCustomRules = state.customRules.filter((c) => c.enabled).length;
+        $("rulesStatCustom").textContent = `${enabledCustomRules} 条生效`;
         $("rulesStatFinal").textContent = `兜底策略: MATCH -> ${state.finalPolicy}`;
       }
 
@@ -6497,6 +6676,615 @@ table inet mihomo_gw {
         showToast("已刷新所有已启用订阅源");
       });
 
+      // ============================================================
+      // 6.5 自定义节点解析、列表渲染与节点组管理
+      // ============================================================
+      function decodeB64Utf8(b64) {
+        const clean = String(b64 || "").trim().replace(/-/g, "+").replace(/_/g, "/");
+        const padded = clean + "=".repeat((4 - (clean.length % 4)) % 4);
+        const bin = atob(padded);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new TextDecoder("utf-8").decode(bytes);
+      }
+
+      function parseYamlScalarSimple(raw) {
+        const s = String(raw || "").trim();
+        if (s === "true") return true;
+        if (s === "false") return false;
+        if (/^-?\d+$/.test(s)) return parseInt(s, 10);
+        if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+          return s.slice(1, -1);
+        }
+        return s;
+      }
+
+      function parseSingleNodeYamlLocal(yamlText) {
+        const lines = String(yamlText || "").replace(/\r\n/g, "\n").split("\n");
+        const obj = {};
+        let currentSubKey = null;
+        let currentNestedKey = null;
+        let currentArrKey = null;
+        for (const rawLine of lines) {
+          if (!rawLine.trim() || rawLine.trim().startsWith("#")) continue;
+          const cleanLine = rawLine.replace(/^\s*-\s+/, "  ");
+          const indent = rawLine.match(/^(\s*)/)[1].length;
+          const trimmed = cleanLine.trim();
+          if (rawLine.trim().startsWith("- ") && indent >= 2 && currentArrKey) {
+            if (!Array.isArray(obj[currentArrKey])) obj[currentArrKey] = [];
+            obj[currentArrKey].push(parseYamlScalarSimple(rawLine.trim().slice(2)));
+            continue;
+          }
+          const colonIdx = trimmed.indexOf(":");
+          if (colonIdx <= 0) continue;
+          const key = trimmed.slice(0, colonIdx).trim();
+          const valRaw = trimmed.slice(colonIdx + 1).trim();
+          if (indent === 0 || (rawLine.trim().startsWith("- ") && indent === 0)) {
+            currentArrKey = null;
+            currentNestedKey = null;
+            if (valRaw === "") {
+              currentSubKey = key;
+              obj[key] = {};
+            } else {
+              currentSubKey = null;
+              if (valRaw.startsWith("[") && valRaw.endsWith("]")) {
+                obj[key] = valRaw.slice(1, -1).split(",").map((x) => parseYamlScalarSimple(x)).filter((x) => x !== "");
+              } else {
+                obj[key] = parseYamlScalarSimple(valRaw);
+              }
+            }
+          } else if (currentSubKey) {
+            if (indent <= 2 || (typeof obj[currentSubKey] === "object" && !currentNestedKey)) {
+              if (valRaw === "") {
+                currentNestedKey = key;
+                obj[currentSubKey][key] = {};
+              } else {
+                currentNestedKey = null;
+                obj[currentSubKey][key] = parseYamlScalarSimple(valRaw);
+              }
+            } else if (currentNestedKey) {
+              obj[currentSubKey][currentNestedKey][key] = parseYamlScalarSimple(valRaw);
+            }
+          } else if (valRaw === "") {
+            currentArrKey = key;
+          }
+        }
+        if (!obj.name || !obj.type || !obj.server || !obj.port) {
+          throw new Error("节点 YAML 必须包含 name、type、server 与 port");
+        }
+        return {
+          name: String(obj.name).trim(),
+          type: String(obj.type).trim(),
+          server: String(obj.server).trim(),
+          port: parseInt(obj.port, 10) || 0,
+          yaml: toYaml(obj, 0),
+          raw: obj,
+        };
+      }
+
+      function parseSingleURILocal(rawURI) {
+        const trimmed = rawURI.trim();
+        const low = trimmed.toLowerCase();
+        if (low.startsWith("vmess://")) {
+          const obj = JSON.parse(decodeB64Utf8(trimmed.slice(8)));
+          const m = {
+            name: String(obj.ps || `vmess-${obj.add || "node"}`).trim(),
+            type: "vmess",
+            server: String(obj.add || "").trim(),
+            port: parseInt(obj.port, 10) || 443,
+            uuid: String(obj.id || "").trim(),
+            alterId: parseInt(obj.aid || "0", 10) || 0,
+            cipher: obj.scy || obj.cipher || "auto",
+            udp: true,
+          };
+          if (String(obj.tls || "").toLowerCase() === "tls") m.tls = true;
+          if (obj.sni) m.servername = obj.sni;
+          if (obj.fp) m["client-fingerprint"] = obj.fp;
+          if (obj.net && obj.net !== "tcp") {
+            m.network = obj.net;
+            if (obj.net === "ws") {
+              m["ws-opts"] = {};
+              if (obj.path) m["ws-opts"].path = obj.path;
+              if (obj.host) m["ws-opts"].headers = { Host: obj.host };
+            }
+          }
+          if (!m.server || !m.uuid) throw new Error("VMess 链接缺少服务器或 UUID");
+          return { name: m.name, type: m.type, server: m.server, port: m.port, yaml: toYaml(m, 0), raw: m };
+        }
+        if (low.startsWith("ss://")) {
+          let rest = trimmed.slice(5);
+          let name = "";
+          const hashIdx = rest.indexOf("#");
+          if (hashIdx >= 0) {
+            name = decodeURIComponent(rest.slice(hashIdx + 1)).trim();
+            rest = rest.slice(0, hashIdx);
+          }
+          const qIdx = rest.indexOf("?");
+          if (qIdx >= 0) rest = rest.slice(0, qIdx);
+          rest = rest.replace(/\/$/, "");
+          let methodPass = "";
+          let hostPort = "";
+          const atIdx = rest.lastIndexOf("@");
+          if (atIdx >= 0) {
+            const ui = rest.slice(0, atIdx);
+            hostPort = rest.slice(atIdx + 1);
+            methodPass = ui.includes(":") ? decodeURIComponent(ui) : decodeB64Utf8(ui);
+          } else {
+            const dec = decodeB64Utf8(rest);
+            const idx = dec.lastIndexOf("@");
+            if (idx < 0) throw new Error("SS 链接格式无效");
+            methodPass = dec.slice(0, idx);
+            hostPort = dec.slice(idx + 1);
+          }
+          const cIdx = methodPass.indexOf(":");
+          const lastColon = hostPort.lastIndexOf(":");
+          if (cIdx <= 0 || lastColon <= 0) throw new Error("SS 链接缺少加密参数或端口");
+          const server = hostPort.slice(0, lastColon).replace(/^\[|\]$/g, "");
+          const port = parseInt(hostPort.slice(lastColon + 1), 10);
+          const m = {
+            name: name || `ss-${server}`,
+            type: "ss",
+            server,
+            port,
+            cipher: methodPass.slice(0, cIdx),
+            password: methodPass.slice(cIdx + 1),
+            udp: true,
+          };
+          return { name: m.name, type: m.type, server, port, yaml: toYaml(m, 0), raw: m };
+        }
+
+        const u = new URL(trimmed);
+        const scheme = u.protocol.replace(":", "").toLowerCase();
+        const server = u.hostname;
+        const q = u.searchParams;
+        const frag = u.hash ? decodeURIComponent(u.hash.slice(1)).trim() : "";
+        if (!server) throw new Error("链接缺少服务器地址");
+
+        if (scheme === "hysteria2" || scheme === "hy2") {
+          const password = u.password
+            ? `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`
+            : decodeURIComponent(u.username);
+          const port = parseInt(u.port || "443", 10);
+          const m = {
+            name: frag || `hy2-${server}`,
+            type: "hysteria2",
+            server,
+            port,
+            password,
+          };
+          if (q.get("mport")) m.ports = q.get("mport").replace(/:/g, "-");
+          if (q.get("sni")) m.sni = q.get("sni");
+          if (q.get("insecure") === "1" || q.get("insecure") === "true" || q.get("allowInsecure") === "1") {
+            m["skip-cert-verify"] = true;
+          }
+          if (q.get("obfs") && q.get("obfs") !== "none") {
+            m.obfs = q.get("obfs");
+            if (q.get("obfs-password")) m["obfs-password"] = q.get("obfs-password");
+          }
+          if (q.get("pinSHA256")) m.fingerprint = q.get("pinSHA256");
+          if (q.get("alpn")) m.alpn = q.get("alpn").split(",").map((x) => x.trim()).filter(Boolean);
+          return { name: m.name, type: m.type, server, port, yaml: toYaml(m, 0), raw: m };
+        }
+        if (scheme === "vless") {
+          const port = parseInt(u.port || "443", 10);
+          const m = {
+            name: frag || `vless-${server}`,
+            type: "vless",
+            server,
+            port,
+            uuid: decodeURIComponent(u.username),
+            udp: true,
+          };
+          if (q.get("flow")) m.flow = q.get("flow");
+          const sec = (q.get("security") || "").toLowerCase();
+          if (sec === "tls" || sec === "reality") m.tls = true;
+          if (q.get("sni")) m.servername = q.get("sni");
+          if (q.get("fp")) m["client-fingerprint"] = q.get("fp");
+          if (q.get("allowInsecure") === "1" || q.get("insecure") === "1") m["skip-cert-verify"] = true;
+          if (q.get("pbk")) {
+            m["reality-opts"] = { "public-key": q.get("pbk") };
+            if (q.get("sid")) m["reality-opts"]["short-id"] = q.get("sid");
+          }
+          if (q.get("type") && q.get("type") !== "tcp") {
+            m.network = q.get("type");
+            if (m.network === "ws") {
+              m["ws-opts"] = {};
+              if (q.get("path")) m["ws-opts"].path = q.get("path");
+              if (q.get("host")) m["ws-opts"].headers = { Host: q.get("host") };
+            } else if (m.network === "grpc" && q.get("serviceName")) {
+              m["grpc-opts"] = { "grpc-service-name": q.get("serviceName") };
+            }
+          }
+          return { name: m.name, type: m.type, server, port, yaml: toYaml(m, 0), raw: m };
+        }
+        if (scheme === "trojan") {
+          const port = parseInt(u.port || "443", 10);
+          const m = {
+            name: frag || `trojan-${server}`,
+            type: "trojan",
+            server,
+            port,
+            password: decodeURIComponent(u.username),
+            udp: true,
+          };
+          if (q.get("sni") || q.get("peer")) m.sni = q.get("sni") || q.get("peer");
+          if (q.get("allowInsecure") === "1" || q.get("insecure") === "1") m["skip-cert-verify"] = true;
+          if (q.get("fp")) m["client-fingerprint"] = q.get("fp");
+          return { name: m.name, type: m.type, server, port, yaml: toYaml(m, 0), raw: m };
+        }
+        if (scheme === "tuic") {
+          const port = parseInt(u.port || "443", 10);
+          const m = {
+            name: frag || `tuic-${server}`,
+            type: "tuic",
+            server,
+            port,
+            uuid: decodeURIComponent(u.username),
+            password: decodeURIComponent(u.password || ""),
+          };
+          if (q.get("sni")) m.sni = q.get("sni");
+          if (q.get("congestion_control")) m["congestion-controller"] = q.get("congestion_control");
+          if (q.get("udp_relay_mode")) m["udp-relay-mode"] = q.get("udp_relay_mode");
+          if (q.get("alpn")) m.alpn = q.get("alpn").split(",").map((x) => x.trim()).filter(Boolean);
+          return { name: m.name, type: m.type, server, port, yaml: toYaml(m, 0), raw: m };
+        }
+        if (["socks5", "socks", "http", "https"].includes(scheme)) {
+          const ptype = scheme.startsWith("socks") ? "socks5" : "http";
+          const port = parseInt(u.port || (scheme === "https" ? "443" : scheme === "http" ? "80" : "1080"), 10);
+          const m = { name: frag || `${ptype}-${server}`, type: ptype, server, port };
+          if (ptype === "socks5") m.udp = true;
+          if (scheme === "https") m.tls = true;
+          if (u.username) m.username = decodeURIComponent(u.username);
+          if (u.password) m.password = decodeURIComponent(u.password);
+          return { name: m.name, type: m.type, server, port, yaml: toYaml(m, 0), raw: m };
+        }
+        throw new Error(`暂不支持协议链接: ${scheme}`);
+      }
+
+      async function parseProxyInputClient(text) {
+        const trimmed = String(text || "").trim();
+        if (!trimmed) throw new Error("请输入节点分享链接或 YAML");
+        if (state.liveBackend) {
+          const res = await apiFetch("/api/nodes/parse", {
+            method: "POST",
+            body: JSON.stringify({ input: trimmed }),
+          });
+          return res.nodes || [];
+        }
+        const uriLines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+        const schemeRe = /^(hysteria2|hy2|vless|trojan|ss|vmess|tuic|socks5|socks|https?):\/\//i;
+        if (uriLines.length > 0 && uriLines.every((l) => schemeRe.test(l))) {
+          return uriLines.map((l) => parseSingleURILocal(l));
+        }
+        return [parseSingleNodeYamlLocal(trimmed)];
+      }
+
+      function setCustomNodeMode(mode) {
+        state.customNodeInputMode = mode === "yaml" ? "yaml" : "uri";
+        const isYaml = state.customNodeInputMode === "yaml";
+        $("btnNodeModeUri").classList.toggle("active", !isYaml);
+        $("btnNodeModeYaml").classList.toggle("active", isYaml);
+        $("nodeUriModeBox").style.display = isYaml ? "none" : "flex";
+        $("nodeYamlModeBox").style.display = isYaml ? "flex" : "none";
+        $("customNodeFormError").style.display = "none";
+      }
+
+      function resetCustomNodeForm() {
+        $("customNodeEditId").value = "";
+        $("customNodeUriInput").value = "";
+        $("customNodeUriNoteInput").value = "";
+        $("customNodeNameInput").value = "";
+        $("customNodeNoteInput").value = "";
+        $("customNodeYamlInput").value = "";
+        $("customNodeFormTitle").textContent = "添加自定义节点";
+        $("btnResetCustomNodeForm").style.display = "none";
+        $("customNodeFormError").style.display = "none";
+        setCustomNodeMode("uri");
+      }
+
+      function renderCustomNodes() {
+        if (!Array.isArray(state.customNodes)) state.customNodes = [];
+        const cg = state.customNodeGroup || { name: "自建节点", type: "select" };
+        if ($("customNodeGroupName") && document.activeElement !== $("customNodeGroupName")) {
+          $("customNodeGroupName").value = cg.name || "自建节点";
+        }
+        if ($("customNodeGroupType")) {
+          $("customNodeGroupType").value = cg.type || "select";
+        }
+
+        const enabledList = state.customNodes.filter((n) => n.enabled);
+        const groupName = getCustomGroupName();
+        if ($("customNodesCountBadge")) {
+          $("customNodesCountBadge").textContent = `${enabledList.length} / ${state.customNodes.length} 个启用`;
+          $("customNodesCountBadge").className = `badge ${enabledList.length > 0 ? "ok" : ""}`;
+        }
+        if ($("customNodeGroupBadge")) {
+          if (enabledList.length > 0) {
+            $("customNodeGroupBadge").textContent = `已启用 ${enabledList.length} 个节点 · 汇总到「${groupName}」`;
+            $("customNodeGroupBadge").className = "badge ok";
+          } else if (isCustomGroupReferenced()) {
+            $("customNodeGroupBadge").textContent = `被规则引用中（无启用节点时回退 DIRECT）`;
+            $("customNodeGroupBadge").className = "badge warn";
+          } else {
+            $("customNodeGroupBadge").textContent = "未启用节点（暂不生成组）";
+            $("customNodeGroupBadge").className = "badge";
+          }
+        }
+
+        const tbody = $("customNodeListBody");
+        if (!tbody) return;
+        if (state.customNodes.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state">尚未添加自建节点，可在右侧粘贴 hysteria2:// 等链接或 YAML 节点配置。</div></td></tr>`;
+          updateRulesSummaryStats();
+          return;
+        }
+
+        tbody.innerHTML = state.customNodes.map((n) => `
+          <tr>
+            <td>
+              <label class="toggle" title="启用/停用该自建节点">
+                <input type="checkbox" data-cnode-toggle="${n.id}" ${n.enabled ? "checked" : ""} />
+                <span class="toggle-slider"></span>
+              </label>
+            </td>
+            <td>
+              <div style="font-weight:600;">${escapeHtml(n.name)}</div>
+              <div style="font-size:11.5px; color:var(--text-dim);">${escapeHtml(n.note || "-")}</div>
+            </td>
+            <td><span class="badge mono">${escapeHtml(n.type || "-")}</span></td>
+            <td class="mono" style="font-size:12px;">${escapeHtml(n.server || "-")}${n.port ? `:${n.port}` : ""}</td>
+            <td>
+              <div style="display:flex; gap:2px;">
+                <button type="button" class="icon-btn" data-cnode-edit="${n.id}" title="编辑节点 YAML" aria-label="编辑节点">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                </button>
+                <button type="button" class="icon-btn danger" data-cnode-del="${n.id}" title="删除节点" aria-label="删除节点">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+                </button>
+              </div>
+            </td>
+          </tr>`).join("");
+
+        tbody.querySelectorAll("[data-cnode-toggle]").forEach((cb) => {
+          cb.addEventListener("change", () => {
+            const item = state.customNodes.find((x) => x.id === cb.getAttribute("data-cnode-toggle"));
+            if (item) {
+              item.enabled = cb.checked;
+              renderCustomNodes();
+              renderTemplateModules();
+              renderCustomRules();
+              renderFinalPolicyOptions();
+              schedulePersistState();
+              showToast(`自建节点 ${item.name} 已${item.enabled ? "启用" : "停用"}`);
+            }
+          });
+        });
+
+        tbody.querySelectorAll("[data-cnode-edit]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const item = state.customNodes.find((x) => x.id === btn.getAttribute("data-cnode-edit"));
+            if (!item) return;
+            $("customNodeEditId").value = item.id;
+            $("customNodeNameInput").value = item.name || "";
+            $("customNodeNoteInput").value = item.note || "";
+            $("customNodeYamlInput").value = item.yaml || "";
+            $("customNodeFormTitle").textContent = `编辑节点: ${item.name}`;
+            $("btnResetCustomNodeForm").style.display = "inline-flex";
+            setCustomNodeMode("yaml");
+          });
+        });
+
+        tbody.querySelectorAll("[data-cnode-del]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-cnode-del");
+            const item = state.customNodes.find((x) => x.id === id);
+            state.customNodes = state.customNodes.filter((x) => x.id !== id);
+            if ($("customNodeEditId").value === id) resetCustomNodeForm();
+            renderCustomNodes();
+            renderTemplateModules();
+            renderCustomRules();
+            renderFinalPolicyOptions();
+            schedulePersistState();
+            if (item) showToast(`已删除自建节点 ${item.name}`, "warn");
+          });
+        });
+
+        updateRulesSummaryStats();
+      }
+
+      $("btnNodeModeUri").addEventListener("click", () => setCustomNodeMode("uri"));
+      $("btnNodeModeYaml").addEventListener("click", () => setCustomNodeMode("yaml"));
+      $("btnResetCustomNodeForm").addEventListener("click", resetCustomNodeForm);
+
+      $("customNodeGroupName").addEventListener("change", () => {
+        const oldName = getCustomGroupName();
+        const nextName = $("customNodeGroupName").value.trim();
+        if (!nextName) {
+          $("customNodeGroupName").value = oldName;
+          showToast("自定义节点组名称不能为空", "warn");
+          return;
+        }
+        const reserved = new Set(["Proxies", "Direct", "DIRECT", "REJECT"]);
+        (state.regionGroups || []).filter((r) => r.enabled).forEach((r) => reserved.add(r.id));
+        (state.ruleModules || []).filter((m) => m.enabled && m.groupName !== "Direct" && m.groupName !== "REJECT").forEach((m) => reserved.add(m.groupName));
+        if (reserved.has(nextName)) {
+          $("customNodeGroupName").value = oldName;
+          showToast(`组名「${nextName}」与已有策略组冲突`, "danger");
+          return;
+        }
+        state.customNodeGroup.name = nextName;
+        if (oldName !== nextName) {
+          (state.ruleModules || []).forEach((m) => { if (m.target === oldName) m.target = nextName; });
+          (state.customRules || []).forEach((c) => { if (c.target === oldName) c.target = nextName; });
+          if (state.finalPolicy === oldName) state.finalPolicy = nextName;
+        }
+        renderCustomNodes();
+        renderTemplateModules();
+        renderCustomRules();
+        renderFinalPolicyOptions();
+        schedulePersistState();
+        showToast(`自定义节点组已设为「${nextName}」`);
+      });
+
+      $("customNodeGroupType").addEventListener("change", () => {
+        state.customNodeGroup.type = $("customNodeGroupType").value || "select";
+        schedulePersistState();
+        showToast(`自建节点组策略已设为 ${state.customNodeGroup.type}`);
+      });
+
+      $("btnFillHy2Template").addEventListener("click", () => {
+        $("customNodeNameInput").value = $("customNodeNameInput").value.trim() || "GCP-US-Hy2";
+        $("customNodeYamlInput").value = [
+          `name: ${$("customNodeNameInput").value}`,
+          "type: hysteria2",
+          "server: hy2.example.com",
+          "port: 443",
+          "ports: 20000-50000",
+          "password: your_password",
+          "sni: hy2.example.com",
+        ].join("\n");
+        $("customNodeFormError").style.display = "none";
+      });
+
+      $("btnParseUriToYaml").addEventListener("click", async () => {
+        const errEl = $("customNodeFormError");
+        errEl.style.display = "none";
+        try {
+          const parsed = await parseProxyInputClient($("customNodeUriInput").value);
+          if (!parsed.length) throw new Error("未解析出任何节点");
+          const first = parsed[0];
+          $("customNodeNameInput").value = first.name;
+          $("customNodeNoteInput").value = $("customNodeUriNoteInput").value.trim();
+          $("customNodeYamlInput").value = first.yaml;
+          setCustomNodeMode("yaml");
+          showToast(`已解析节点「${first.name}」到 YAML 编辑器${parsed.length > 1 ? `（共 ${parsed.length} 条，编辑器展示第 1 条）` : ""}`);
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.style.display = "block";
+        }
+      });
+
+      $("btnImportNodeUris").addEventListener("click", async () => {
+        const errEl = $("customNodeFormError");
+        errEl.style.display = "none";
+        const btn = $("btnImportNodeUris");
+        btn.disabled = true;
+        try {
+          const parsed = await parseProxyInputClient($("customNodeUriInput").value);
+          if (!parsed.length) throw new Error("未解析出任何有效节点");
+          const note = $("customNodeUriNoteInput").value.trim();
+          const existingNames = new Set((state.customNodes || []).map((x) => x.name));
+          const added = [];
+          parsed.forEach((p, idx) => {
+            let finalName = p.name;
+            let n = 2;
+            while (existingNames.has(finalName)) {
+              finalName = `${p.name}-${n++}`;
+            }
+            existingNames.add(finalName);
+            const finalYaml = finalName === p.name
+              ? p.yaml
+              : p.yaml.replace(/^name:\s*.*$/m, `name: ${yamlScalar(finalName, false)}`);
+            state.customNodes.push({
+              id: `cn-${Date.now()}-${idx}`,
+              name: finalName,
+              type: p.type,
+              server: p.server,
+              port: p.port,
+              yaml: finalYaml,
+              note: note || `${p.type} 自建节点`,
+              enabled: true,
+            });
+            added.push(finalName);
+          });
+          resetCustomNodeForm();
+          renderCustomNodes();
+          renderTemplateModules();
+          renderCustomRules();
+          renderFinalPolicyOptions();
+          schedulePersistState();
+          showToast(`已导入 ${added.length} 个自建节点，已加入「${getCustomGroupName()}」`, "ok");
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.style.display = "block";
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      $("btnSaveCustomNode").addEventListener("click", async () => {
+        const errEl = $("customNodeFormError");
+        errEl.style.display = "none";
+        const editId = $("customNodeEditId").value.trim();
+        const nameOverride = $("customNodeNameInput").value.trim();
+        const note = $("customNodeNoteInput").value.trim();
+        let yamlText = $("customNodeYamlInput").value.trim();
+        if (!yamlText) {
+          errEl.textContent = "请填写 Mihomo 单节点 YAML 配置";
+          errEl.style.display = "block";
+          return;
+        }
+        if (nameOverride) {
+          if (/^name\s*:/m.test(yamlText)) {
+            yamlText = yamlText.replace(/^name\s*:.*$/m, `name: ${yamlScalar(nameOverride, false)}`);
+          } else {
+            yamlText = `name: ${yamlScalar(nameOverride, false)}\n` + yamlText;
+          }
+        }
+        const btn = $("btnSaveCustomNode");
+        btn.disabled = true;
+        try {
+          const parsedList = await parseProxyInputClient(yamlText);
+          if (parsedList.length !== 1) {
+            throw new Error("单节点表单仅支持保存 1 个节点；批量导入请使用「链接快速导入」");
+          }
+          const p = parsedList[0];
+          const finalName = nameOverride || p.name;
+          const dup = (state.customNodes || []).find((x) => x.name === finalName && x.id !== editId);
+          if (dup) {
+            throw new Error(`已存在同名自建节点「${finalName}」`);
+          }
+          if (editId) {
+            const idx = state.customNodes.findIndex((x) => x.id === editId);
+            if (idx >= 0) {
+              state.customNodes[idx] = {
+                ...state.customNodes[idx],
+                name: finalName,
+                type: p.type,
+                server: p.server,
+                port: p.port,
+                yaml: p.yaml,
+                note: note || state.customNodes[idx].note || `${p.type} 自建节点`,
+              };
+            }
+            showToast(`已更新自建节点 ${finalName}`, "ok");
+          } else {
+            state.customNodes.push({
+              id: `cn-${Date.now()}`,
+              name: finalName,
+              type: p.type,
+              server: p.server,
+              port: p.port,
+              yaml: p.yaml,
+              note: note || `${p.type} 自建节点`,
+              enabled: true,
+            });
+            showToast(`已添加自建节点 ${finalName}，已归入「${getCustomGroupName()}」`, "ok");
+          }
+          resetCustomNodeForm();
+          renderCustomNodes();
+          renderTemplateModules();
+          renderCustomRules();
+          renderFinalPolicyOptions();
+          schedulePersistState();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.style.display = "block";
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
       function renderTemplateModules() {
         const pillsBox = $("regionGroupPills");
         pillsBox.innerHTML = state.regionGroups.map((r) => `
@@ -6520,7 +7308,7 @@ table inet mihomo_gw {
 
         const BUILTIN_MODULE_IDS = new Set(["github_docker", "ai", "google", "media", "telegram", "pt", "ads", "cn_direct"]);
         const activeRegions = state.regionGroups.filter((r) => r.enabled).map((r) => r.id);
-        const modTargets = ["Proxies", ...activeRegions, "Direct", "REJECT"];
+        const modTargets = ["Proxies", ...(shouldOfferCustomGroup() ? [getCustomGroupName()] : []), ...activeRegions, "Direct", "REJECT"];
 
         function formatModuleYamlSnippet(m) {
           const lines = [];
@@ -6651,7 +7439,7 @@ table inet mihomo_gw {
 
       function populateModTargetOptions(selected) {
         const activeRegions = state.regionGroups.filter((r) => r.enabled).map((r) => r.id);
-        const opts = ["Proxies", ...activeRegions, "Direct", "REJECT"];
+        const opts = ["Proxies", ...(shouldOfferCustomGroup() ? [getCustomGroupName()] : []), ...activeRegions, "Direct", "REJECT"];
         const sel = $("modTargetSelect");
         sel.innerHTML = opts.map((t) => `<option value="${t}">${t}</option>`).join("");
         sel.value = opts.includes(selected) ? selected : "Proxies";
@@ -7106,6 +7894,19 @@ table inet mihomo_gw {
         const enabledModules = state.ruleModules.filter((m) => m.enabled);
         const enabledHosts = state.hosts.filter((h) => h.enabled);
 
+        const customGroupName = getCustomGroupName();
+        const customProxies = [];
+        const customProxyNames = [];
+        (state.customNodes || []).filter((n) => n.enabled).forEach((n) => {
+          try {
+            const p = parseSingleNodeYamlLocal(n.yaml);
+            const rawObj = { ...(p.raw || {}), name: n.name || p.name };
+            customProxies.push(rawObj);
+            customProxyNames.push(rawObj.name);
+          } catch (_) {}
+        });
+        const hasCustomGroup = customProxyNames.length > 0 || isCustomGroupReferenced();
+
         const snifferOn = $("swSniffer").checked;
         const overrideOn = $("swOverride").checked;
         const logLevel = $("selLogLevel").value;
@@ -7201,6 +8002,10 @@ table inet mihomo_gw {
           cfg["proxy-providers"][s.name] = item;
         });
 
+        if (customProxies.length > 0) {
+          cfg.proxies = customProxies;
+        }
+
         const groups = [];
         const mainGroup = {
           name: "Proxies",
@@ -7208,15 +8013,33 @@ table inet mihomo_gw {
           ...(state.mainGroupMode === "url-test"
             ? { url: "https://www.gstatic.com/generate_204", interval: 300, tolerance: 50 }
             : {}),
-          proxies: [...regionNames, "Direct"],
+          proxies: hasCustomGroup ? [customGroupName, ...regionNames, "Direct"] : [...regionNames, "Direct"],
           ...(subNames.length ? { use: subNames } : {})
         };
         groups.push(mainGroup);
         groups.push({ name: "Direct", type: "select", proxies: ["DIRECT"] });
 
+        if (hasCustomGroup) {
+          const cg = state.customNodeGroup || {};
+          const cgType = ["select", "url-test", "fallback"].includes(cg.type) ? cg.type : "select";
+          const cgObj = {
+            name: customGroupName,
+            type: cgType,
+            proxies: customProxyNames.length ? customProxyNames : ["DIRECT"],
+          };
+          if (cgType === "url-test" || cgType === "fallback") {
+            cgObj.url = cg.url || "https://www.gstatic.com/generate_204";
+            cgObj.interval = cg.interval > 0 ? cg.interval : 300;
+            if (cgType === "url-test") {
+              cgObj.tolerance = cg.tolerance > 0 ? cg.tolerance : 50;
+            }
+          }
+          groups.push(cgObj);
+        }
+
         enabledModules.forEach((m) => {
           if (m.groupName === "Direct" || m.groupName === "REJECT") return;
-          const candidates = [m.target, "Proxies", ...regionNames, "Direct"]
+          const candidates = [m.target, "Proxies", ...(hasCustomGroup ? [customGroupName] : []), ...regionNames, "Direct"]
             .filter((v, idx, arr) => arr.indexOf(v) === idx);
           groups.push({ name: m.groupName, type: "select", proxies: candidates });
         });
@@ -7265,6 +8088,7 @@ table inet mihomo_gw {
       function countStats(cfg) {
         return {
           subs: Object.keys(cfg["proxy-providers"] || {}).length,
+          proxies: Array.isArray(cfg.proxies) ? cfg.proxies.length : 0,
           groups: Array.isArray(cfg["proxy-groups"]) ? cfg["proxy-groups"].length : 0,
           rules: Array.isArray(cfg.rules) ? cfg.rules.length : 0,
           hosts: Object.keys(cfg.hosts || {}).length
@@ -7829,8 +8653,10 @@ table inet mihomo_gw {
       renderTargetBarChart(false);
       renderPortHealth(false);
       renderSubscriptions();
+      renderCustomNodes();
       renderTemplateModules();
       renderCustomRules();
+      renderFinalPolicyOptions();
       renderHosts();
       applyScriptSourceUI();
       const initCompiled = compileConfigPipeline();

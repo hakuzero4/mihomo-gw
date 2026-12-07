@@ -24,6 +24,25 @@ type Subscription struct {
 	UpdatedAt   string `json:"updatedAt"`
 }
 
+type CustomNode struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Server  string `json:"server"`
+	Port    int    `json:"port"`
+	YAML    string `json:"yaml"`
+	Note    string `json:"note"`
+	Enabled bool   `json:"enabled"`
+}
+
+type CustomNodeGroup struct {
+	Name      string `json:"name"`
+	Type      string `json:"type"`
+	URL       string `json:"url"`
+	Interval  int    `json:"interval"`
+	Tolerance int    `json:"tolerance"`
+}
+
 type RegionGroup struct {
 	ID      string `json:"id"`
 	Pattern string `json:"pattern"`
@@ -93,8 +112,10 @@ type AdvancedParams struct {
 }
 
 type PanelState struct {
-	Subscriptions        []Subscription `json:"subscriptions"`
-	RegionGroups         []RegionGroup  `json:"regionGroups"`
+	Subscriptions        []Subscription  `json:"subscriptions"`
+	CustomNodes          []CustomNode    `json:"customNodes"`
+	CustomNodeGroup      CustomNodeGroup `json:"customNodeGroup"`
+	RegionGroups         []RegionGroup   `json:"regionGroups"`
 	FinalPolicy          string         `json:"finalPolicy"`
 	MainGroupMode        string         `json:"mainGroupMode"`
 	RuleModules          []RuleModule   `json:"ruleModules"`
@@ -119,6 +140,14 @@ type SnapshotMeta struct {
 func DefaultState() *PanelState {
 	return &PanelState{
 		Subscriptions: []Subscription{},
+		CustomNodes:   []CustomNode{},
+		CustomNodeGroup: CustomNodeGroup{
+			Name:      "自建节点",
+			Type:      "select",
+			URL:       "https://www.gstatic.com/generate_204",
+			Interval:  300,
+			Tolerance: 50,
+		},
 		RegionGroups: []RegionGroup{
 			{ID: "香港节点", Pattern: `(?i)港|HK|Hong\s?Kong`, Enabled: true},
 			{ID: "日本节点", Pattern: `(?i)日|JP|Tokyo|Osaka|Japan`, Enabled: true},
@@ -327,6 +356,24 @@ func (s *Store) load() error {
 	}
 	if st.AdvancedParams.LogLevel == "" {
 		st.AdvancedParams.LogLevel = "info"
+	}
+	if st.CustomNodes == nil {
+		st.CustomNodes = []CustomNode{}
+	}
+	if strings.TrimSpace(st.CustomNodeGroup.Name) == "" {
+		st.CustomNodeGroup.Name = "自建节点"
+	}
+	if st.CustomNodeGroup.Type == "" {
+		st.CustomNodeGroup.Type = "select"
+	}
+	if st.CustomNodeGroup.URL == "" {
+		st.CustomNodeGroup.URL = "https://www.gstatic.com/generate_204"
+	}
+	if st.CustomNodeGroup.Interval <= 0 {
+		st.CustomNodeGroup.Interval = 300
+	}
+	if st.CustomNodeGroup.Tolerance <= 0 {
+		st.CustomNodeGroup.Tolerance = 50
 	}
 	s.state = st
 	_ = s.saveStateLocked()
