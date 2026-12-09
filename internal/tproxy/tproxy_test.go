@@ -1,8 +1,11 @@
 package tproxy
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRulesTextSupportsHostOutputAndTrailingNewline(t *testing.T) {
@@ -160,5 +163,106 @@ func TestManagerLiveProbeStates(t *testing.T) {
 	st = mgr.StatusFresh()
 	if st.Active || st.Degraded || st.ModeLabel != "已清理（直连旁路）" {
 		t.Fatalf("expected intentional bypass status, got %+v", st)
+	}
+}
+
+func TestWatchdogAutoRecoveryAndGuards(t *testing.T) {
+	mgr := NewManager(true, 7896)
+	cur := probeResult{tablePresent: true, rulePresent: true, routePresent: true, liveRules: "table inet mihomo_gw {}"}
+	ready := true
+	var applyErr error
+	applyCalls := 0
+	var logs []string
+
+	mgr.probeFn = func() probeResult { return cur }
+	mgr.SetReadyCheck(func() bool { return ready })
+	mgr.applyFn = func() error {
+		applyCalls++
+		if applyErr != nil {
+			return applyErr
+		}
+		cur.tablePresent = true
+		cur.rulePresent = true
+		cur.routePresent = true
+		cur.liveRules = "table inet mihomo_gw {}"
+		return nil
+	}
+	mgr.SetOnStateChange(func(level, msg string) {
+		logs = append(logs, level+":"+msg)
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	mgr.StartWatchdog(ctx, time.Hour)
+	defer cancel()
+
+	// 1. Rules drop while desired=true & ready=true -> should auto-recover.
+	t0 := time.Date(2026, 12, 9, 12, 0, 0, 0, time.Local)
+	cur.tablePresent = false
+	cur.liveRules = ""
+	mgr.WatchdogTick(t0)
+
+	if applyCalls != 1 {
+		t.Fatalf("expected 1 apply call during auto-recovery, got %d", applyCalls)
+	}
+	st := mgr.StatusFresh()
+	if !st.Active || st.Degraded || !st.AutoHealEnabled || st.HealCount != 1 || st.LastHealedAt != "12:00:00" {
+		t.Fatalf("unexpected status after auto-recovery: %+v", st)
+	}
+	foundWarnRecover := false
+	for _, l := range logs {
+		if strings.HasPrefix(l, "WARN:TProxy rules auto-recovered (#1)") {
+			foundWarnRecover = true
+		}
+	}
+	if !foundWarnRecover {
+		t.Fatalf("expected WARN auto-recovery log, got %v", logs)
+	}
+
+	// 2. When not ready, watchdog must NOT reapply rules.
+	ready = false
+	cur.rulePresent = false
+	mgr.WatchdogTick(t0.Add(20 * time.Second))
+	if applyCalls != 1 {
+		t.Fatalf("expected applyCalls to remain 1 when not ready, got %d", applyCalls)
+	}
+	st = mgr.StatusFresh()
+	if st.LastHealError == "" {
+		t.Fatalf("expected LastHealError when ready check fails")
+	}
+
+	// 3. Apply failure triggers exponential backoff and resets on subsequent success.
+	ready = true
+	applyErr = fmt.Errorf("mock nft failure")
+	t1 := t0.Add(30 * time.Second)
+	mgr.WatchdogTick(t1)
+	if applyCalls != 2 {
+		t.Fatalf("expected applyCalls=2 on retry, got %d", applyCalls)
+	}
+	// Backoff is 15s -> tick at +5s must be skipped.
+	mgr.WatchdogTick(t1.Add(5 * time.Second))
+	if applyCalls != 2 {
+		t.Fatalf("expected backoff to skip retry at +5s, got %d", applyCalls)
+	}
+	// After backoff expires (+16s) and error clears, recovery succeeds and resets streak.
+	applyErr = nil
+	mgr.WatchdogTick(t1.Add(16 * time.Second))
+	if applyCalls != 3 {
+		t.Fatalf("expected applyCalls=3 after backoff, got %d", applyCalls)
+	}
+	st = mgr.StatusFresh()
+	if !st.Active || st.HealCount != 2 || st.LastHealError != "" {
+		t.Fatalf("unexpected status after second recovery: %+v", st)
+	}
+
+	// 4. Intentional Flush sets desired=false -> watchdog must NOT recover.
+	mgr.mu.Lock()
+	mgr.desired = false
+	mgr.mu.Unlock()
+	cur.tablePresent = false
+	cur.rulePresent = false
+	cur.routePresent = false
+	mgr.WatchdogTick(t1.Add(40 * time.Second))
+	if applyCalls != 3 {
+		t.Fatalf("expected watchdog not to recover after manual Flush, got %d", applyCalls)
 	}
 }

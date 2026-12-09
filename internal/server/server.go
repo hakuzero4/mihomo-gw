@@ -1,6 +1,7 @@
 package server
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,6 +75,63 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]any{"ok": false, "error": msg})
 }
 
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gw          *gzip.Writer
+	wroteHeader bool
+	compressed  bool
+}
+
+func (g *gzipResponseWriter) WriteHeader(code int) {
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	ct := strings.ToLower(g.Header().Get("Content-Type"))
+	if code == http.StatusNoContent || code == http.StatusNotModified || g.Header().Get("Content-Encoding") != "" || strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "application/octet-stream") {
+		g.ResponseWriter.WriteHeader(code)
+		return
+	}
+	g.Header().Del("Content-Length")
+	g.Header().Set("Content-Encoding", "gzip")
+	g.Header().Add("Vary", "Accept-Encoding")
+	g.compressed = true
+	g.ResponseWriter.WriteHeader(code)
+	g.gw = gzip.NewWriter(g.ResponseWriter)
+}
+
+func (g *gzipResponseWriter) Write(p []byte) (int, error) {
+	if !g.wroteHeader {
+		if g.Header().Get("Content-Type") == "" {
+			g.Header().Set("Content-Type", http.DetectContentType(p))
+		}
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.compressed && g.gw != nil {
+		return g.gw.Write(p)
+	}
+	return g.ResponseWriter.Write(p)
+}
+
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
+			strings.HasPrefix(p, "/mcp") ||
+			strings.HasSuffix(p, "/download") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		grw := &gzipResponseWriter{ResponseWriter: w}
+		defer func() {
+			if grw.gw != nil {
+				_ = grw.gw.Close()
+			}
+		}()
+		next.ServeHTTP(grw, r)
+	})
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -128,7 +187,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/mcp", s.mcpHandler)
 	mux.HandleFunc("/api/logs", s.handleLogs)
 
-	return mux
+	return gzipMiddleware(mux)
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -160,6 +219,10 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"tproxyRoutePresent": tp.RoutePresent,
 		"tproxyHitPackets":   tp.HitPackets,
 		"tproxyHitBytes":     tp.HitBytes,
+		"tproxyAutoHeal":     tp.AutoHealEnabled,
+		"tproxyHealCount":    tp.HealCount,
+		"tproxyLastHealedAt": tp.LastHealedAt,
+		"tproxyLastHealError": tp.LastHealError,
 		"tproxyCheckedAt":    tp.CheckedAt,
 		"tproxyLabel":        tp.ModeLabel,
 		"mixedEnabled":    st.AdvancedParams.MixedEnabled,
@@ -529,7 +592,8 @@ func (s *Server) handleUpdatesCheck(w http.ResponseWriter, r *http.Request) {
 	if channel == "" {
 		channel = "stable"
 	}
-	res := s.updaterMgr.Check(channel)
+	forceRefresh := r.URL.Query().Get("refresh") == "1"
+	res := s.updaterMgr.CheckWithOptions(channel, forceRefresh)
 	writeJSON(w, 200, res)
 }
 
@@ -665,7 +729,13 @@ func (s *Server) handleMixedProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"ok": true, "logs": s.coreMgr.Logs()})
+	logs := s.coreMgr.Logs()
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n < len(logs) {
+			logs = logs[len(logs)-n:]
+		}
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "logs": logs})
 }
 
 // CopyDir recursively copies a static directory (used to seed /data/mihomo/ui once)

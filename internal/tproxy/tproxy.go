@@ -1,7 +1,9 @@
 package tproxy
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -11,20 +13,24 @@ import (
 )
 
 type Status struct {
-	Enabled        bool   `json:"enabled"`
-	Active         bool   `json:"active"`
-	ExpectedActive bool   `json:"expectedActive"`
-	Degraded       bool   `json:"degraded"`
-	TablePresent   bool   `json:"tablePresent"`
-	RulePresent    bool   `json:"rulePresent"`
-	RoutePresent   bool   `json:"routePresent"`
-	HitPackets     uint64 `json:"hitPackets"`
-	HitBytes       uint64 `json:"hitBytes"`
-	Reason         string `json:"reason"`
-	ModeLabel      string `json:"modeLabel"`
-	RulesText      string `json:"rulesText"`
-	LiveRulesText  string `json:"liveRulesText"`
-	CheckedAt      string `json:"checkedAt"`
+	Enabled         bool   `json:"enabled"`
+	Active          bool   `json:"active"`
+	ExpectedActive  bool   `json:"expectedActive"`
+	Degraded        bool   `json:"degraded"`
+	TablePresent    bool   `json:"tablePresent"`
+	RulePresent     bool   `json:"rulePresent"`
+	RoutePresent    bool   `json:"routePresent"`
+	HitPackets      uint64 `json:"hitPackets"`
+	HitBytes        uint64 `json:"hitBytes"`
+	AutoHealEnabled bool   `json:"autoHealEnabled"`
+	HealCount       uint64 `json:"healCount"`
+	LastHealedAt    string `json:"lastHealedAt,omitempty"`
+	LastHealError   string `json:"lastHealError,omitempty"`
+	Reason          string `json:"reason"`
+	ModeLabel       string `json:"modeLabel"`
+	RulesText       string `json:"rulesText"`
+	LiveRulesText   string `json:"liveRulesText"`
+	CheckedAt       string `json:"checkedAt"`
 }
 
 type probeResult struct {
@@ -40,18 +46,27 @@ type probeResult struct {
 }
 
 type Manager struct {
-	mu            sync.RWMutex
-	probeMu       sync.Mutex
-	enabled       bool
-	desired       bool
-	port          int
-	cacheTTL      time.Duration
-	cachedStatus  Status
-	cachedAt      time.Time
-	hasCache      bool
-	lastDegraded  bool
-	onStateChange func(level, msg string)
-	probeFn       func() probeResult
+	mu              sync.RWMutex
+	probeMu         sync.Mutex
+	opMu            sync.Mutex
+	enabled         bool
+	desired         bool
+	port            int
+	cacheTTL        time.Duration
+	cachedStatus    Status
+	cachedAt        time.Time
+	hasCache        bool
+	lastDegraded    bool
+	autoHealEnabled bool
+	healCount       uint64
+	lastHealedAt    string
+	lastHealError   string
+	healFailStreak  int
+	nextHealAt      time.Time
+	onStateChange   func(level, msg string)
+	probeFn         func() probeResult
+	applyFn         func() error
+	readyFn         func() bool
 }
 
 var counterRe = regexp.MustCompile(`counter\s+packets\s+(\d+)\s+bytes\s+(\d+)`)
@@ -67,6 +82,8 @@ func NewManager(enabled bool, tproxyPort int) *Manager {
 		cacheTTL: 2 * time.Second,
 	}
 	m.probeFn = m.defaultProbe
+	m.applyFn = m.defaultApply
+	m.readyFn = m.defaultReady
 	return m
 }
 
@@ -75,6 +92,30 @@ func (m *Manager) SetOnStateChange(fn func(level, msg string)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.onStateChange = fn
+}
+
+// SetReadyCheck sets a readiness check invoked before watchdog auto-recovery applies kernel TProxy rules.
+func (m *Manager) SetReadyCheck(fn func() bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.readyFn = fn
+}
+
+// PortReady checks whether the local TProxy port is accepting TCP connections.
+func (m *Manager) PortReady() bool {
+	return m.defaultReady()
+}
+
+func (m *Manager) defaultReady() bool {
+	m.mu.RLock()
+	port := m.port
+	m.mu.RUnlock()
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 300*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 func (m *Manager) RulesText() string {
@@ -222,15 +263,23 @@ func (m *Manager) getStatus(force bool) Status {
 	m.mu.RLock()
 	enabled := m.enabled
 	desired := m.desired
+	autoHeal := m.autoHealEnabled
+	healCount := m.healCount
+	lastHealedAt := m.lastHealedAt
+	lastHealErr := m.lastHealError
 	if !enabled {
 		m.mu.RUnlock()
 		return Status{
-			Enabled:       false,
-			Active:        false,
-			ModeLabel:     "已旁路（ENABLE_TPROXY=false 安全测试模式）",
-			RulesText:     m.RulesText(),
-			LiveRulesText: m.RulesText(),
-			CheckedAt:     time.Now().Format("15:04:05"),
+			Enabled:         false,
+			Active:          false,
+			AutoHealEnabled: autoHeal,
+			HealCount:       healCount,
+			LastHealedAt:    lastHealedAt,
+			LastHealError:   lastHealErr,
+			ModeLabel:       "已旁路（ENABLE_TPROXY=false 安全测试模式）",
+			RulesText:       m.RulesText(),
+			LiveRulesText:   m.RulesText(),
+			CheckedAt:       time.Now().Format("15:04:05"),
 		}
 	}
 	if !force && m.hasCache && time.Since(m.cachedAt) < m.cacheTTL {
@@ -303,6 +352,10 @@ func (m *Manager) getStatus(force bool) Status {
 
 	var notifyLevel, notifyMsg string
 	m.mu.Lock()
+	st.AutoHealEnabled = m.autoHealEnabled
+	st.HealCount = m.healCount
+	st.LastHealedAt = m.lastHealedAt
+	st.LastHealError = m.lastHealError
 	m.cachedStatus = st
 	m.cachedAt = time.Now()
 	m.hasCache = true
@@ -325,7 +378,28 @@ func (m *Manager) getStatus(force bool) Status {
 	return st
 }
 
+func (m *Manager) defaultApply() error {
+	_ = m.flushCommands()
+	cmd := exec.Command("nft", "-f", "-")
+	cmd.Stdin = strings.NewReader(m.RulesText())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("nft apply failed: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	if out, err := exec.Command("ip", "rule", "add", "fwmark", "0x1", "table", "100").CombinedOutput(); err != nil {
+		_ = m.flushCommands()
+		return fmt.Errorf("ip rule add failed: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	if out, err := exec.Command("ip", "route", "replace", "local", "0.0.0.0/0", "dev", "lo", "table", "100").CombinedOutput(); err != nil {
+		_ = m.flushCommands()
+		return fmt.Errorf("ip route replace failed: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 func (m *Manager) Apply() error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
 	m.mu.Lock()
 	if !m.enabled {
 		m.desired = false
@@ -335,34 +409,31 @@ func (m *Manager) Apply() error {
 	}
 	m.desired = true
 	m.hasCache = false
+	applyFn := m.applyFn
 	m.mu.Unlock()
 
-	_ = m.flushCommands()
-	cmd := exec.Command("nft", "-f", "-")
-	cmd.Stdin = strings.NewReader(m.RulesText())
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if err := applyFn(); err != nil {
 		m.invalidateCache()
-		return fmt.Errorf("nft apply failed: %v (%s)", err, strings.TrimSpace(string(out)))
-	}
-	if out, err := exec.Command("ip", "rule", "add", "fwmark", "0x1", "table", "100").CombinedOutput(); err != nil {
-		_ = m.flushCommands()
-		m.invalidateCache()
-		return fmt.Errorf("ip rule add failed: %v (%s)", err, strings.TrimSpace(string(out)))
-	}
-	if out, err := exec.Command("ip", "route", "replace", "local", "0.0.0.0/0", "dev", "lo", "table", "100").CombinedOutput(); err != nil {
-		_ = m.flushCommands()
-		m.invalidateCache()
-		return fmt.Errorf("ip route replace failed: %v (%s)", err, strings.TrimSpace(string(out)))
+		return err
 	}
 
 	st := m.StatusFresh()
 	if !st.Active {
 		return fmt.Errorf("tproxy applied but kernel verification failed: %s", st.Reason)
 	}
+	m.mu.Lock()
+	m.healFailStreak = 0
+	m.nextHealAt = time.Time{}
+	m.lastHealError = ""
+	m.hasCache = false
+	m.mu.Unlock()
 	return nil
 }
 
 func (m *Manager) Flush() error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
 	m.mu.Lock()
 	if !m.enabled {
 		m.desired = false
@@ -372,11 +443,116 @@ func (m *Manager) Flush() error {
 	}
 	m.desired = false
 	m.hasCache = false
+	m.healFailStreak = 0
+	m.nextHealAt = time.Time{}
+	m.lastHealError = ""
 	m.mu.Unlock()
 
 	err := m.flushCommands()
 	_ = m.StatusFresh()
 	return err
+}
+
+// StartWatchdog launches a background loop that checks TProxy rules and auto-reapplies them when missing.
+func (m *Manager) StartWatchdog(ctx context.Context, interval time.Duration) {
+	m.mu.Lock()
+	if !m.enabled {
+		m.mu.Unlock()
+		return
+	}
+	if interval <= 0 {
+		interval = 15 * time.Second
+	}
+	m.autoHealEnabled = true
+	m.hasCache = false
+	m.mu.Unlock()
+
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				m.WatchdogTick(now)
+			}
+		}
+	}()
+}
+
+// WatchdogTick runs a single TProxy health verification and auto-recovery pass.
+func (m *Manager) WatchdogTick(now time.Time) {
+	m.mu.RLock()
+	enabled := m.enabled
+	desired := m.desired
+	nextHealAt := m.nextHealAt
+	readyFn := m.readyFn
+	m.mu.RUnlock()
+
+	if !enabled || !desired {
+		return
+	}
+
+	st := m.StatusFresh()
+	if st.Active {
+		m.mu.Lock()
+		m.healFailStreak = 0
+		m.nextHealAt = time.Time{}
+		m.lastHealError = ""
+		m.mu.Unlock()
+		return
+	}
+
+	if now.Before(nextHealAt) {
+		return
+	}
+
+	if readyFn != nil && !readyFn() {
+		m.mu.Lock()
+		m.lastHealError = "mihomo 未就绪或 TProxy 端口未监听，暂缓自动恢复"
+		m.hasCache = false
+		m.mu.Unlock()
+		return
+	}
+
+	err := m.Apply()
+	if err == nil {
+		m.mu.Lock()
+		m.healCount++
+		m.lastHealedAt = now.Format("15:04:05")
+		m.lastHealError = ""
+		m.healFailStreak = 0
+		m.nextHealAt = time.Time{}
+		m.hasCache = false
+		count := m.healCount
+		cb := m.onStateChange
+		m.mu.Unlock()
+		if cb != nil {
+			cb("WARN", fmt.Sprintf("TProxy rules auto-recovered (#%d): %s", count, st.Reason))
+		}
+		return
+	}
+
+	m.mu.Lock()
+	m.healFailStreak++
+	shift := m.healFailStreak - 1
+	if shift > 4 {
+		shift = 4
+	}
+	backoff := (15 * time.Second) << shift
+	if backoff > 300*time.Second {
+		backoff = 300 * time.Second
+	}
+	m.nextHealAt = now.Add(backoff)
+	m.lastHealError = err.Error()
+	m.hasCache = false
+	streak := m.healFailStreak
+	cb := m.onStateChange
+	m.mu.Unlock()
+	if cb != nil {
+		cb("ERROR", fmt.Sprintf("TProxy auto-recovery failed (attempt #%d, retry in %s): %v", streak, backoff, err))
+	}
 }
 
 func (m *Manager) invalidateCache() {

@@ -113,12 +113,22 @@ func main() {
 	if err := coreMgr.Start(); err != nil {
 		log.Fatalf("start mihomo failed: %v", err)
 	}
+	watchCtx, watchCancel := context.WithCancel(context.Background())
 	if enableTproxy {
+		tproxyMgr.SetReadyCheck(func() bool {
+			return coreMgr.IsRunning() && tproxyMgr.PortReady()
+		})
 		if err := tproxyMgr.Apply(); err != nil {
 			coreMgr.AddLog("tproxy", "ERROR", err.Error())
 		} else {
 			coreMgr.AddLog("tproxy", "INFO", "mounted nftables table inet mihomo_gw")
 		}
+		watchIntervalSec := envInt("TPROXY_WATCHDOG_INTERVAL_SEC", 15)
+		if watchIntervalSec < 5 {
+			watchIntervalSec = 5
+		}
+		tproxyMgr.StartWatchdog(watchCtx, time.Duration(watchIntervalSec)*time.Second)
+		coreMgr.AddLog("tproxy", "INFO", fmt.Sprintf("started TProxy auto-recovery watchdog (interval=%ds)", watchIntervalSec))
 	} else {
 		coreMgr.AddLog("tproxy", "INFO", "ENABLE_TPROXY=false: safe isolated mode active")
 	}
@@ -148,6 +158,7 @@ func main() {
 	<-sigCh
 
 	log.Println("shutting down mihomo-gw...")
+	watchCancel()
 	_ = tproxyMgr.Flush()
 	coreMgr.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)

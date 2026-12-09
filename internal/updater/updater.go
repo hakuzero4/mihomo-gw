@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"mihomo-gw/internal/core"
@@ -39,10 +40,18 @@ type CheckResponse struct {
 	Backups    []BackupInfo      `json:"backups"`
 }
 
+type cachedCheck struct {
+	resp      CheckResponse
+	fetchedAt time.Time
+}
+
 type Manager struct {
-	dataDir   string
-	mixedPort int
-	coreMgr   *core.Manager
+	dataDir    string
+	mixedPort  int
+	coreMgr    *core.Manager
+	cacheMu    sync.RWMutex
+	checkCache map[string]cachedCheck
+	cacheTTL   time.Duration
 }
 
 func NewManager(dataDir string, mixedPort int, coreMgr *core.Manager) *Manager {
@@ -50,10 +59,18 @@ func NewManager(dataDir string, mixedPort int, coreMgr *core.Manager) *Manager {
 		mixedPort = 7890
 	}
 	return &Manager{
-		dataDir:   dataDir,
-		mixedPort: mixedPort,
-		coreMgr:   coreMgr,
+		dataDir:    dataDir,
+		mixedPort:  mixedPort,
+		coreMgr:    coreMgr,
+		checkCache: make(map[string]cachedCheck),
+		cacheTTL:   10 * time.Minute,
 	}
+}
+
+func (m *Manager) invalidateCheckCache() {
+	m.cacheMu.Lock()
+	m.checkCache = make(map[string]cachedCheck)
+	m.cacheMu.Unlock()
 }
 
 func (m *Manager) httpClient(useProxy bool, timeout time.Duration) *http.Client {
@@ -70,7 +87,7 @@ func (m *Manager) fetchJSON(rawURL string, target any) error {
 	for _, useProxy := range []bool{true, false} {
 		req, _ := http.NewRequest(http.MethodGet, rawURL, nil)
 		req.Header.Set("User-Agent", "mihomo-gw-updater/1.0")
-		resp, err := m.httpClient(useProxy, 6*time.Second).Do(req)
+		resp, err := m.httpClient(useProxy, 4*time.Second).Do(req)
 		if err != nil {
 			continue
 		}
@@ -157,42 +174,97 @@ func (m *Manager) ListBackups() []BackupInfo {
 }
 
 func (m *Manager) Check(channel string) CheckResponse {
-	curCore := m.coreMgr.Version()
+	return m.CheckWithOptions(channel, false)
+}
+
+func (m *Manager) localMeta() (curCore, curZash, geoDate, today string) {
+	curCore = m.coreMgr.Version()
+	curZash = "内置"
+	if b, err := os.ReadFile(filepath.Join(m.dataDir, "mihomo", "ui", ".version")); err == nil {
+		if s := strings.TrimSpace(string(b)); s != "" {
+			curZash = s
+		}
+	}
+	geoDate = "未下载"
+	if st, err := os.Stat(filepath.Join(m.dataDir, "mihomo", "geoip.dat")); err == nil {
+		geoDate = st.ModTime().Format("2006-01-02")
+	}
+	today = time.Now().Format("2006-01-02")
+	return curCore, curZash, geoDate, today
+}
+
+func (m *Manager) CheckWithOptions(channel string, forceRefresh bool) CheckResponse {
+	if channel == "" {
+		channel = "stable"
+	}
+
+	if !forceRefresh {
+		m.cacheMu.RLock()
+		cached, ok := m.checkCache[channel]
+		ttl := m.cacheTTL
+		m.cacheMu.RUnlock()
+		if ok && time.Since(cached.fetchedAt) < ttl {
+			curCore, curZash, geoDate, today := m.localMeta()
+			comps := make([]ComponentStatus, len(cached.resp.Components))
+			copy(comps, cached.resp.Components)
+			for i := range comps {
+				switch comps[i].ID {
+				case "mihomo":
+					comps[i].Current = curCore
+					comps[i].HasUpdate = comps[i].Latest != curCore && comps[i].Latest != ""
+				case "zashboard":
+					comps[i].Current = curZash
+					comps[i].HasUpdate = comps[i].Latest != curZash && comps[i].Latest != ""
+				case "geodata":
+					comps[i].Current = geoDate
+					comps[i].Latest = today
+					comps[i].HasUpdate = geoDate != today
+				}
+			}
+			return CheckResponse{
+				Components: comps,
+				Backups:    m.ListBackups(),
+			}
+		}
+	}
+
+	curCore, curZash, geoDate, today := m.localMeta()
 	latestCore := curCore
+	latestZash := curZash
+
 	coreAPI := "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
 	if channel == "alpha" {
 		coreAPI = "https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/Prerelease-Alpha"
 	}
-	var rel struct {
-		TagName string `json:"tag_name"`
-		Name    string `json:"name"`
-	}
-	if err := m.fetchJSON(coreAPI, &rel); err == nil {
-		if channel == "alpha" && rel.Name != "" {
-			latestCore = strings.TrimSpace(rel.Name)
-		} else if rel.TagName != "" {
-			latestCore = strings.TrimSpace(rel.TagName)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		var rel struct {
+			TagName string `json:"tag_name"`
+			Name    string `json:"name"`
 		}
-	}
+		if err := m.fetchJSON(coreAPI, &rel); err == nil {
+			if channel == "alpha" && rel.Name != "" {
+				latestCore = strings.TrimSpace(rel.Name)
+			} else if rel.TagName != "" {
+				latestCore = strings.TrimSpace(rel.TagName)
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		var zRel struct {
+			TagName string `json:"tag_name"`
+		}
+		if err := m.fetchJSON("https://api.github.com/repos/Zephyruso/zashboard/releases/latest", &zRel); err == nil && zRel.TagName != "" {
+			latestZash = strings.TrimSpace(zRel.TagName)
+		}
+	}()
+	wg.Wait()
 
-	curZash := "内置"
-	if b, err := os.ReadFile(filepath.Join(m.dataDir, "mihomo", "ui", ".version")); err == nil {
-		curZash = strings.TrimSpace(string(b))
-	}
-	latestZash := curZash
-	var zRel struct {
-		TagName string `json:"tag_name"`
-	}
-	if err := m.fetchJSON("https://api.github.com/repos/Zephyruso/zashboard/releases/latest", &zRel); err == nil && zRel.TagName != "" {
-		latestZash = zRel.TagName
-	}
-
-	geoDate := "未下载"
-	if st, err := os.Stat(filepath.Join(m.dataDir, "mihomo", "geoip.dat")); err == nil {
-		geoDate = st.ModTime().Format("2006-01-02")
-	}
-
-	return CheckResponse{
+	resp := CheckResponse{
 		Components: []ComponentStatus{
 			{
 				ID:        "mihomo",
@@ -214,8 +286,8 @@ func (m *Manager) Check(channel string) CheckResponse {
 				ID:        "geodata",
 				Name:      "GeoIP / GeoSite",
 				Current:   geoDate,
-				Latest:    time.Now().Format("2006-01-02"),
-				HasUpdate: geoDate != time.Now().Format("2006-01-02"),
+				Latest:    today,
+				HasUpdate: geoDate != today,
 				Detail:    "MetaCubeX/meta-rules-dat",
 			},
 			{
@@ -229,6 +301,12 @@ func (m *Manager) Check(channel string) CheckResponse {
 		},
 		Backups: m.ListBackups(),
 	}
+
+	m.cacheMu.Lock()
+	m.checkCache[channel] = cachedCheck{resp: resp, fetchedAt: time.Now()}
+	m.cacheMu.Unlock()
+
+	return resp
 }
 
 func (m *Manager) Apply(id, channel string) ([]string, error) {
@@ -257,6 +335,7 @@ func (m *Manager) Apply(id, channel string) ([]string, error) {
 		}
 		add("GeoData 更新完成，正在热重载 mihomo...")
 		_ = m.coreMgr.Reload()
+		m.invalidateCheckCache()
 		return logs, nil
 
 	case "zashboard":
@@ -277,6 +356,7 @@ func (m *Manager) Apply(id, channel string) ([]string, error) {
 			_ = os.WriteFile(filepath.Join(uiDir, ".version"), []byte(zRel.TagName), 0o644)
 		}
 		add("Zashboard 静态文件替换完成")
+		m.invalidateCheckCache()
 		return logs, nil
 
 	case "mihomo":
@@ -350,6 +430,7 @@ func (m *Manager) Apply(id, channel string) ([]string, error) {
 			return logs, err
 		}
 		add("4/4 替换完成并已平滑重启至 " + m.coreMgr.Version())
+		m.invalidateCheckCache()
 		return logs, nil
 	}
 	return logs, fmt.Errorf("未知组件: %s", id)
@@ -370,7 +451,11 @@ func (m *Manager) Rollback(ver string) error {
 		return err
 	}
 	m.coreMgr.RefreshVersion()
-	return m.coreMgr.Start()
+	if err := m.coreMgr.Start(); err != nil {
+		return err
+	}
+	m.invalidateCheckCache()
+	return nil
 }
 
 func (m *Manager) pruneBackups(keep int) {

@@ -173,6 +173,12 @@ func (m *Manager) Version() string {
 	return m.version
 }
 
+func (m *Manager) IsRunning() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.running
+}
+
 func (m *Manager) RefreshVersion() string {
 	v := m.readBinaryVersion(m.binPath)
 	m.mu.Lock()
