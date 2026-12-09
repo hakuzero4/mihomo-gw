@@ -2,6 +2,7 @@ package server
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"mihomo-gw/internal/ai"
 	"mihomo-gw/internal/config"
 	"mihomo-gw/internal/core"
 	"mihomo-gw/internal/diag"
@@ -162,6 +164,9 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("/api/script/fetch", s.handleScriptFetch)
 	mux.HandleFunc("/api/script/dryrun", s.handleScriptDryRun)
+	mux.HandleFunc("/api/script/ai-edit", s.handleScriptAIEdit)
+	mux.HandleFunc("/api/ai/config", s.handleAIConfig)
+	mux.HandleFunc("/api/ai/test", s.handleAITest)
 
 	mux.HandleFunc("/api/config", s.handleGetConfig)
 	mux.HandleFunc("/api/config/compile", s.handleCompileConfig)
@@ -243,13 +248,17 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, 200, s.store.GetState())
+		st := s.store.GetState()
+		st.AIConfig.APIKey = ""
+		writeJSON(w, 200, st)
 	case http.MethodPut, http.MethodPost:
 		var next config.PanelState
 		if err := json.NewDecoder(r.Body).Decode(&next); err != nil {
 			writeErr(w, 400, "invalid JSON: "+err.Error())
 			return
 		}
+		prev := s.store.GetState()
+		next.AIConfig = prev.AIConfig
 		if err := s.store.SaveState(next); err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -422,6 +431,140 @@ func (s *Server) handleScriptDryRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, res)
 }
 
+func (s *Server) handleAIConfig(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		st := s.store.GetState()
+		writeJSON(w, 200, map[string]any{
+			"ok":     true,
+			"config": ai.ToPublic(ai.ResolveConfig(&st)),
+		})
+	case http.MethodPut, http.MethodPost:
+		var body struct {
+			Provider    string `json:"provider"`
+			BaseURL     string `json:"baseUrl"`
+			APIKey      string `json:"apiKey"`
+			ClearAPIKey bool   `json:"clearApiKey"`
+			Model       string `json:"model"`
+			UseProxy    *bool  `json:"useProxy"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeErr(w, 400, "invalid JSON: "+err.Error())
+			return
+		}
+		st := s.store.GetState()
+		st.AIConfig.Provider = ai.NormalizeProvider(body.Provider)
+		st.AIConfig.BaseURL = strings.TrimRight(strings.TrimSpace(body.BaseURL), "/")
+		st.AIConfig.Model = strings.TrimSpace(body.Model)
+		if body.UseProxy != nil {
+			st.AIConfig.UseProxy = *body.UseProxy
+		}
+		if body.ClearAPIKey {
+			st.AIConfig.APIKey = ""
+		} else if k := strings.TrimSpace(body.APIKey); k != "" {
+			st.AIConfig.APIKey = k
+		}
+		if err := s.store.SaveState(st); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		pub := ai.ToPublic(ai.ResolveConfig(&st))
+		s.coreMgr.AddLog("panel", "INFO", fmt.Sprintf("updated AI model settings (provider=%s, model=%s, proxy=%v)", pub.Provider, pub.Model, pub.UseProxy))
+		writeJSON(w, 200, map[string]any{
+			"ok":     true,
+			"config": pub,
+		})
+	default:
+		writeErr(w, 405, "method not allowed")
+	}
+}
+
+func (s *Server) handleAITest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var body struct {
+		Provider string `json:"provider"`
+		BaseURL  string `json:"baseUrl"`
+		APIKey   string `json:"apiKey"`
+		Model    string `json:"model"`
+		UseProxy *bool  `json:"useProxy"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	st := s.store.GetState()
+	rc := ai.ResolveConfig(&st)
+	if strings.TrimSpace(body.Provider) != "" {
+		rc.Provider = ai.NormalizeProvider(body.Provider)
+	}
+	if strings.TrimSpace(body.BaseURL) != "" {
+		rc.BaseURL = strings.TrimRight(strings.TrimSpace(body.BaseURL), "/")
+	}
+	if strings.TrimSpace(body.APIKey) != "" {
+		rc.APIKey = strings.TrimSpace(body.APIKey)
+	}
+	if strings.TrimSpace(body.Model) != "" {
+		rc.Model = strings.TrimSpace(body.Model)
+	}
+	if body.UseProxy != nil {
+		rc.UseProxy = *body.UseProxy
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	latencyMs, reply, err := ai.TestConnection(ctx, rc, st.AdvancedParams.MixedPort)
+	if err != nil {
+		writeErr(w, 502, "模型连通性测试失败: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"ok":        true,
+		"latencyMs": latencyMs,
+		"model":     rc.Model,
+		"provider":  rc.Provider,
+		"reply":     reply,
+	})
+}
+
+func (s *Server) handleScriptAIEdit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var body struct {
+		Prompt string             `json:"prompt"`
+		Code   string             `json:"code"`
+		State  *config.PanelState `json:"state"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "invalid JSON: "+err.Error())
+		return
+	}
+
+	saved := s.store.GetState()
+	rc := ai.ResolveConfig(&saved)
+	st := saved
+	if body.State != nil {
+		st = *body.State
+		st.AIConfig = saved.AIConfig
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	res, err := ai.GenerateScript(ctx, rc, saved.AdvancedParams.MixedPort, ai.ScriptEditRequest{
+		Prompt:      body.Prompt,
+		CurrentCode: body.Code,
+		State:       &st,
+	})
+	if err != nil {
+		writeErr(w, 502, err.Error())
+		return
+	}
+	s.coreMgr.AddLog("panel", "INFO", fmt.Sprintf("AI generated override.js (%s, ok=%v, repaired=%v): %s", res.Model, res.Ok, res.Repaired, res.Summary))
+	writeJSON(w, 200, res)
+}
+
 func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	txt, err := s.store.ReadConfigYAML()
 	if err != nil {
@@ -440,7 +583,9 @@ func (s *Server) handleCompileConfig(w http.ResponseWriter, r *http.Request) {
 
 	st := s.store.GetState()
 	if body.State != nil {
+		prevAI := st.AIConfig
 		st = *body.State
+		st.AIConfig = prevAI
 		_ = s.store.SaveState(st)
 	}
 	res := config.CompileYAML(&st)

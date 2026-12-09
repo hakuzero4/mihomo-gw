@@ -2092,6 +2092,160 @@
       border-radius: 2px;
     }
 
+    /* AI 覆写脚本助手与模型设置 */
+    .ai-settings-drawer {
+      margin-bottom: 18px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    .ai-preset-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .ai-preset-btn {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-muted);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.14s var(--ease);
+    }
+
+    .ai-preset-btn:hover {
+      border-color: var(--accent);
+      color: var(--text);
+      background: var(--surface);
+    }
+
+    .ai-preset-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .ai-form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .ai-form-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .ai-prompt-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-elevated);
+    }
+
+    .ai-prompt-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ai-prompt-input-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 220px;
+      display: flex;
+      align-items: center;
+    }
+
+    .ai-prompt-input-wrap .ai-ico {
+      position: absolute;
+      left: 10px;
+      color: var(--accent);
+      pointer-events: none;
+    }
+
+    .ai-prompt-input {
+      width: 100%;
+      height: 32px;
+      padding: 4px 10px 4px 30px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12.5px;
+      outline: none;
+      transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+    }
+
+    .ai-prompt-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    .ai-prompt-bar .btn-sm {
+      height: 32px;
+      padding: 0 11px;
+    }
+
+    .ai-chip-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .ai-chip {
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: border-color 0.14s var(--ease), color 0.14s var(--ease);
+    }
+
+    .ai-chip:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .ai-result-panel {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .ai-result-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 14px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .ai-result-diff-wrap {
+      max-height: 220px;
+      overflow: auto;
+      font-size: 12px;
+    }
+
     /* 7890 混合代理控制卡片 */
     .mixed-proxy-grid {
       display: grid;
@@ -3197,11 +3351,111 @@
               </div>
             </div>
 
+            <!-- AI 模型设置抽屉（点击 override.js 右上角「模型设置」展开/收起） -->
+            <div class="ai-settings-drawer" id="aiSettingsDrawer" style="display:none;">
+              <div class="block-head">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <h2 class="block-title">AI 模型设置</h2>
+                  <span class="badge" id="aiConfigStatusBadge">未配置 API Key</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-ghost" id="btnCloseAiSettings" aria-label="关闭模型设置">收起</button>
+              </div>
+              <div class="block-body" style="display:flex; flex-direction:column; gap:14px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                  <span class="kv-desc">快捷预设：</span>
+                  <div class="ai-preset-row">
+                    <button type="button" class="ai-preset-btn" data-ai-preset="openai">OpenAI</button>
+                    <button type="button" class="ai-preset-btn" data-ai-preset="deepseek">DeepSeek</button>
+                    <button type="button" class="ai-preset-btn" data-ai-preset="claude">Claude (Anthropic)</button>
+                    <button type="button" class="ai-preset-btn" data-ai-preset="openrouter">OpenRouter</button>
+                    <button type="button" class="ai-preset-btn" data-ai-preset="gemini">Gemini (OpenAI 兼容)</button>
+                    <button type="button" class="ai-preset-btn" data-ai-preset="ollama">Ollama 本地</button>
+                  </div>
+                </div>
+
+                <div class="ai-form-grid">
+                  <div class="form-field">
+                    <label class="form-label" for="aiProviderSelect">接口协议</label>
+                    <select class="select" id="aiProviderSelect">
+                      <option value="openai">OpenAI 兼容 (/v1/chat/completions)</option>
+                      <option value="anthropic">Anthropic 原生 (/v1/messages)</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label" for="aiModelInput">模型名称 (Model)</label>
+                    <input class="input mono" id="aiModelInput" type="text" placeholder="例如: gpt-4o-mini / deepseek-chat / claude-sonnet-4-5" />
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label" for="aiBaseUrlInput">API Base URL</label>
+                    <input class="input mono" id="aiBaseUrlInput" type="url" placeholder="https://api.openai.com/v1" />
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label" for="aiApiKeyInput">API Key <span class="mono" id="aiKeyHint" style="color:var(--text-dim); font-weight:400;"></span></label>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                      <input class="input mono" id="aiApiKeyInput" type="password" placeholder="输入新的 API Key（已保存时留空保持不变）" autocomplete="new-password" style="flex:1;" />
+                      <button type="button" class="btn btn-sm" id="btnToggleAiKeyVis">显示</button>
+                      <button type="button" class="btn btn-sm btn-ghost" id="btnClearAiKey" style="display:none;">清除</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding-top:4px; border-top:1px solid var(--border);">
+                  <label class="pill-check">
+                    <input type="checkbox" id="aiUseProxyCheck" checked />
+                    <span>经由本机 :7890 代理请求（海外模型 API 建议开启，本地 Ollama 可关闭）</span>
+                  </label>
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span class="kv-desc mono" id="aiTestResultMeta"></span>
+                    <button type="button" class="btn btn-sm" id="btnTestAiConfig">测试连通</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="btnSaveAiConfig">保存模型设置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div class="split-grid">
               <div class="block">
                 <div class="block-head">
                   <h2 class="block-title mono" id="scriptEditorTitle">override.js</h2>
-                  <span class="badge ok" id="scriptStateBadge">本地 · 自动执行</span>
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm" id="btnOpenAiSettings" title="配置 AI 接口、模型与 API Key">
+                      <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+                      <span id="aiModelBtnLabel">模型设置</span>
+                    </button>
+                    <span class="badge ok" id="scriptStateBadge">本地 · 自动执行</span>
+                  </div>
+                </div>
+                <div class="ai-prompt-bar" id="aiPromptBar">
+                  <div class="ai-prompt-row">
+                    <div class="ai-prompt-input-wrap">
+                      <svg class="icon icon-sm ai-ico" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+                      <input class="ai-prompt-input" id="aiScriptPromptInput" type="text" placeholder="用自然语言描述需求，AI 基于当前脚本增量编写（Enter 生成）..." autocomplete="off" />
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" id="btnAiGenerateScript">AI 生成</button>
+                    <button type="button" class="btn btn-sm btn-ghost" id="btnAiUndoScript" style="display:none;">撤销上次</button>
+                  </div>
+                  <div class="ai-chip-row">
+                    <span class="kv-desc" style="font-size:11.5px;">常用需求：</span>
+                    <button type="button" class="ai-chip" data-ai-prompt="在 extraTopRules 置顶增加一个域名走 Direct 直连，保留原有所有规则（示例域名请先用 example.com 占位）">+ 域名置顶直连</button>
+                    <button type="button" class="ai-chip" data-ai-prompt="给所有 proxy-providers 的 exclude-filter 追加过滤：倍率|高倍|实验|测试（保留已有过滤词）">+ 过滤订阅节点</button>
+                    <button type="button" class="ai-chip" data-ai-prompt="保留现有脚本，新增一个内网 hosts 映射 app.home.me -> 10.1.1.200 并将 home.me 置顶直连">+ 内网 Hosts</button>
+                    <button type="button" class="ai-chip" data-ai-prompt="保留现有脚本，新增一个名为 Streaming 的 select 策略组（候选含 自建节点、新加坡节点、日本节点），并把 disneyplus.com 置顶路由到 Streaming">+ 新增策略组</button>
+                  </div>
+                </div>
+                <div class="ai-result-panel" id="aiResultPanel" style="display:none;">
+                  <div class="ai-result-head">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; flex:1;">
+                      <span class="badge ok" id="aiResultBadge">goja 验证通过</span>
+                      <span id="aiResultSummary" style="font-size:12.5px; font-weight:600;"></span>
+                      <span class="kv-desc mono" id="aiResultMeta"></span>
+                    </div>
+                    <div style="display:flex; gap:6px; flex-shrink:0;">
+                      <button type="button" class="btn btn-primary btn-sm" id="btnAiApplyCode">应用到脚本</button>
+                      <button type="button" class="btn btn-sm" id="btnAiRetryCode">重新生成</button>
+                      <button type="button" class="btn btn-sm btn-ghost" id="btnAiDiscardCode">放弃</button>
+                    </div>
+                  </div>
+                  <div class="ai-result-diff-wrap" id="aiResultDiffBody"></div>
                 </div>
                 <div class="editor-search-bar" role="search" aria-label="搜索覆写脚本">
                   <div class="editor-search-input-wrap">
@@ -3796,6 +4050,18 @@
         scriptRemoteSyncedAt: "",
         scriptRemoteCode: "",
         scriptCode: "",
+        aiConfig: {
+          provider: "openai",
+          baseUrl: "https://api.openai.com/v1",
+          model: "gpt-4o-mini",
+          useProxy: true,
+          hasApiKey: false,
+          apiKeyMasked: "",
+          configured: false,
+          fromEnv: false
+        },
+        aiPendingEdit: null,
+        aiUndoCode: "",
         logs: []
       };
 
@@ -4195,6 +4461,12 @@
           // Progressive non-blocking hydration: each section renders as soon as its own API returns.
           apiFetch("/api/state").then((srvState) => {
             applyBackendState(srvState);
+          }).catch(() => {});
+
+          apiFetch("/api/ai/config").then((aiRes) => {
+            if (aiRes && aiRes.config) {
+              applyAiConfigUI(aiRes.config);
+            }
           }).catch(() => {});
 
           apiFetch("/api/config").then((cfgRes) => {
@@ -7650,6 +7922,8 @@
         $("btnScriptSrcLocal").classList.toggle("active", !isRemote);
         $("btnScriptSrcRemote").classList.toggle("active", isRemote);
         $("scriptRemoteBox").style.display = isRemote ? "block" : "none";
+        if ($("aiPromptBar")) $("aiPromptBar").style.display = isRemote ? "none" : "flex";
+        if (isRemote && $("aiResultPanel")) $("aiResultPanel").style.display = "none";
         ["btnSnipRule", "btnSnipHost", "btnSnipFilter", "btnResetScript"].forEach((id) => {
           $(id).style.display = isRemote ? "none" : "inline-flex";
         });
@@ -7798,6 +8072,331 @@
         } catch (err) {
           showToast(`试运行失败: ${err.message}`, "danger");
         }
+      });
+
+      // ============================================================
+      // 6.8 AI 模型设置与 override.js 智能辅助编写
+      // ============================================================
+      const AI_PRESETS = {
+        openai: { provider: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", useProxy: true },
+        deepseek: { provider: "openai", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", useProxy: false },
+        claude: { provider: "anthropic", baseUrl: "https://api.anthropic.com", model: "claude-sonnet-4-5", useProxy: true },
+        openrouter: { provider: "openai", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", useProxy: true },
+        gemini: { provider: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", useProxy: true },
+        ollama: { provider: "openai", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5-coder:7b", useProxy: false },
+      };
+
+      function syncPresetButtonsHighlight(provider, baseUrl) {
+        const cleanUrl = String(baseUrl || "").trim().replace(/\/+$/, "").toLowerCase();
+        document.querySelectorAll("[data-ai-preset]").forEach((btn) => {
+          const p = AI_PRESETS[btn.getAttribute("data-ai-preset")];
+          const match = p && p.provider === provider && p.baseUrl.toLowerCase() === cleanUrl;
+          btn.classList.toggle("active", Boolean(match));
+        });
+      }
+
+      function applyAiConfigUI(cfg) {
+        if (!cfg || typeof cfg !== "object") return;
+        state.aiConfig = { ...state.aiConfig, ...cfg };
+        $("aiProviderSelect").value = cfg.provider || "openai";
+        $("aiBaseUrlInput").value = cfg.baseUrl || "";
+        $("aiModelInput").value = cfg.model || "";
+        $("aiUseProxyCheck").checked = cfg.useProxy !== false;
+        $("aiApiKeyInput").value = "";
+
+        const keyHint = $("aiKeyHint");
+        const clearBtn = $("btnClearAiKey");
+        const badge = $("aiConfigStatusBadge");
+        const btnLabel = $("aiModelBtnLabel");
+
+        if (cfg.hasApiKey) {
+          keyHint.textContent = cfg.fromEnv
+            ? `（环境变量 ${cfg.apiKeyMasked}）`
+            : `（已保存 ${cfg.apiKeyMasked}）`;
+          if (clearBtn) clearBtn.style.display = cfg.fromEnv ? "none" : "inline-flex";
+        } else {
+          keyHint.textContent = "（未设置）";
+          if (clearBtn) clearBtn.style.display = "none";
+        }
+
+        if (cfg.configured) {
+          badge.textContent = `已配置 · ${cfg.model}`;
+          badge.className = "badge ok";
+          btnLabel.textContent = `模型: ${cfg.model}`;
+        } else {
+          badge.textContent = "未配置 API Key";
+          badge.className = "badge warn";
+          btnLabel.textContent = "模型设置";
+        }
+        syncPresetButtonsHighlight(cfg.provider, cfg.baseUrl);
+      }
+
+      function toggleAiSettingsDrawer(forceOpen) {
+        const drawer = $("aiSettingsDrawer");
+        if (!drawer) return;
+        const nextOpen = typeof forceOpen === "boolean"
+          ? forceOpen
+          : (drawer.style.display === "none" || !drawer.style.display);
+        drawer.style.display = nextOpen ? "block" : "none";
+        if (nextOpen) {
+          drawer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      }
+
+      $("btnOpenAiSettings").addEventListener("click", () => toggleAiSettingsDrawer());
+      $("btnCloseAiSettings").addEventListener("click", () => toggleAiSettingsDrawer(false));
+
+      document.querySelectorAll("[data-ai-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const preset = AI_PRESETS[btn.getAttribute("data-ai-preset")];
+          if (!preset) return;
+          $("aiProviderSelect").value = preset.provider;
+          $("aiBaseUrlInput").value = preset.baseUrl;
+          $("aiModelInput").value = preset.model;
+          $("aiUseProxyCheck").checked = preset.useProxy;
+          $("aiTestResultMeta").textContent = "";
+          syncPresetButtonsHighlight(preset.provider, preset.baseUrl);
+        });
+      });
+
+      $("btnToggleAiKeyVis").addEventListener("click", () => {
+        const inp = $("aiApiKeyInput");
+        const showing = inp.type === "text";
+        inp.type = showing ? "password" : "text";
+        $("btnToggleAiKeyVis").textContent = showing ? "显示" : "隐藏";
+      });
+
+      $("btnClearAiKey").addEventListener("click", async () => {
+        try {
+          const res = await apiFetch("/api/ai/config", {
+            method: "PUT",
+            body: JSON.stringify({
+              provider: $("aiProviderSelect").value,
+              baseUrl: $("aiBaseUrlInput").value.trim(),
+              model: $("aiModelInput").value.trim(),
+              useProxy: $("aiUseProxyCheck").checked,
+              clearApiKey: true,
+            }),
+          });
+          if (res.config) applyAiConfigUI(res.config);
+          showToast("已清除保存的 API Key", "warn");
+        } catch (err) {
+          showToast(`清除失败: ${err.message}`, "danger");
+        }
+      });
+
+      $("btnTestAiConfig").addEventListener("click", async () => {
+        const btn = $("btnTestAiConfig");
+        const meta = $("aiTestResultMeta");
+        btn.disabled = true;
+        meta.textContent = "测试连接中...";
+        meta.style.color = "var(--text-muted)";
+        try {
+          const res = await apiFetch("/api/ai/test", {
+            method: "POST",
+            body: JSON.stringify({
+              provider: $("aiProviderSelect").value,
+              baseUrl: $("aiBaseUrlInput").value.trim(),
+              apiKey: $("aiApiKeyInput").value.trim(),
+              model: $("aiModelInput").value.trim(),
+              useProxy: $("aiUseProxyCheck").checked,
+            }),
+          });
+          meta.textContent = `连通正常 (${res.latencyMs} ms)`;
+          meta.style.color = "var(--accent)";
+          showToast(`模型 ${res.model} 连通测试通过 (${res.latencyMs} ms)`, "ok");
+        } catch (err) {
+          meta.textContent = `测试失败: ${err.message}`;
+          meta.style.color = "var(--danger)";
+          showToast(`连通测试失败: ${err.message}`, "danger");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      $("btnSaveAiConfig").addEventListener("click", async () => {
+        const btn = $("btnSaveAiConfig");
+        const provider = $("aiProviderSelect").value;
+        const baseUrl = $("aiBaseUrlInput").value.trim();
+        const model = $("aiModelInput").value.trim();
+        const apiKey = $("aiApiKeyInput").value.trim();
+        const useProxy = $("aiUseProxyCheck").checked;
+        if (!baseUrl || !model) {
+          showToast("请填写 API Base URL 与模型名称", "warn");
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const res = await apiFetch("/api/ai/config", {
+            method: "PUT",
+            body: JSON.stringify({ provider, baseUrl, apiKey, model, useProxy }),
+          });
+          if (res.config) applyAiConfigUI(res.config);
+          $("aiTestResultMeta").textContent = "已保存";
+          $("aiTestResultMeta").style.color = "var(--accent)";
+          showToast("AI 模型设置已保存", "ok");
+        } catch (err) {
+          showToast(`保存模型设置失败: ${err.message}`, "danger");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      function renderAiDiffPreview(oldCode, newCode, res) {
+        const panel = $("aiResultPanel");
+        const badge = $("aiResultBadge");
+        const sumEl = $("aiResultSummary");
+        const metaEl = $("aiResultMeta");
+        const diffBox = $("aiResultDiffBody");
+
+        state.aiPendingEdit = res;
+        sumEl.textContent = res.summary || "AI 已生成新版 override.js";
+
+        const dryOk = res.dryRun ? Boolean(res.dryRun.ok) : Boolean(res.ok);
+        if (dryOk) {
+          badge.textContent = res.repaired ? "goja 自愈通过" : "goja 验证通过";
+          badge.className = "badge ok";
+        } else {
+          badge.textContent = "goja 校验未通过";
+          badge.className = "badge danger";
+        }
+
+        const durSec = res.durationMs ? `${(Number(res.durationMs) / 1000).toFixed(1)}s` : "";
+        const ruleStats = res.dryRun && res.dryRun.afterStats
+          ? `规则 ${res.dryRun.beforeStats?.rules ?? 0} -> ${res.dryRun.afterStats.rules}`
+          : "";
+        metaEl.textContent = [res.model, durSec, ruleStats].filter(Boolean).join(" · ");
+
+        const ops = computeLineDiff(oldCode || "", newCode || "");
+        const keep = new Uint8Array(ops.length);
+        let changed = 0;
+        for (let i = 0; i < ops.length; i++) {
+          if (ops[i].type !== "eq") {
+            changed++;
+            for (let k = Math.max(0, i - 2); k <= Math.min(ops.length - 1, i + 2); k++) {
+              keep[k] = 1;
+            }
+          }
+        }
+        if (changed === 0) {
+          diffBox.innerHTML = `<div class="empty-state" style="padding:14px;">AI 生成的脚本与当前代码完全一致，无行级差异。</div>`;
+        } else {
+          const rows = [];
+          let skipping = false;
+          for (let i = 0; i < ops.length; i++) {
+            if (!keep[i]) {
+              if (!skipping) {
+                skipping = true;
+                rows.push(`<tr class="diff-row hunk"><td colspan="4">... 折叠未变更代码 ...</td></tr>`);
+              }
+              continue;
+            }
+            skipping = false;
+            const o = ops[i];
+            const cls = o.type === "add" ? "add" : o.type === "del" ? "del" : "";
+            const sign = o.type === "add" ? "+" : o.type === "del" ? "-" : " ";
+            rows.push(`<tr class="diff-row ${cls}">
+              <td class="diff-ln">${o.oldLn || ""}</td>
+              <td class="diff-ln">${o.newLn || ""}</td>
+              <td class="diff-sign">${sign}</td>
+              <td>${escapeHtml(o.text)}</td>
+            </tr>`);
+          }
+          diffBox.innerHTML = `<table class="diff-table"><tbody>${rows.join("")}</tbody></table>`;
+        }
+
+        if (res.dryRun) {
+          renderScriptDryRun(res.dryRun);
+        }
+        panel.style.display = "block";
+      }
+
+      async function runAiScriptGeneration() {
+        if (state.scriptSource !== "local") {
+          showToast("请先切换回「本地编辑」模式再使用 AI 编写脚本", "warn");
+          return;
+        }
+        if (!state.aiConfig || !state.aiConfig.configured) {
+          toggleAiSettingsDrawer(true);
+          showToast("请先配置 AI 模型与 API Key", "warn");
+          return;
+        }
+        const prompt = $("aiScriptPromptInput").value.trim();
+        if (!prompt) {
+          $("aiScriptPromptInput").focus();
+          showToast("请输入你希望 AI 添加或修改的需求", "warn");
+          return;
+        }
+        const btn = $("btnAiGenerateScript");
+        const retryBtn = $("btnAiRetryCode");
+        const currentCode = $("scriptEditor").value;
+        btn.disabled = true;
+        if (retryBtn) retryBtn.disabled = true;
+        btn.textContent = "生成中...";
+        try {
+          const res = await apiFetch("/api/script/ai-edit", {
+            method: "POST",
+            body: JSON.stringify({
+              prompt,
+              code: currentCode,
+              state: buildPersistPayload(),
+            }),
+          });
+          renderAiDiffPreview(currentCode, res.code || "", res);
+          showToast(res.ok ? "AI 脚本已生成并通过 goja 校验，请确认差异后应用" : "AI 已生成代码但预检未通过，请查看差异与报错", res.ok ? "ok" : "warn");
+        } catch (err) {
+          showToast(`AI 生成失败: ${err.message}`, "danger");
+        } finally {
+          btn.disabled = false;
+          if (retryBtn) retryBtn.disabled = false;
+          btn.textContent = "AI 生成";
+        }
+      }
+
+      $("btnAiGenerateScript").addEventListener("click", runAiScriptGeneration);
+      $("btnAiRetryCode").addEventListener("click", runAiScriptGeneration);
+      $("aiScriptPromptInput").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          runAiScriptGeneration();
+        }
+      });
+
+      document.querySelectorAll("[data-ai-prompt]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          $("aiScriptPromptInput").value = chip.getAttribute("data-ai-prompt") || "";
+          $("aiScriptPromptInput").focus();
+        });
+      });
+
+      $("btnAiApplyCode").addEventListener("click", () => {
+        if (!state.aiPendingEdit || !state.aiPendingEdit.code) return;
+        state.aiUndoCode = $("scriptEditor").value;
+        $("btnAiUndoScript").style.display = "inline-flex";
+        $("scriptEditor").value = state.aiPendingEdit.code;
+        state.scriptCode = state.aiPendingEdit.code;
+        updateScriptGutter();
+        schedulePersistState();
+        $("aiResultPanel").style.display = "none";
+        state.aiPendingEdit = null;
+        showToast("已写入 override.js，可点右上角「编译并应用」使之生效", "ok");
+      });
+
+      $("btnAiDiscardCode").addEventListener("click", () => {
+        $("aiResultPanel").style.display = "none";
+        state.aiPendingEdit = null;
+      });
+
+      $("btnAiUndoScript").addEventListener("click", () => {
+        if (!state.aiUndoCode) return;
+        const prev = state.aiUndoCode;
+        state.aiUndoCode = "";
+        $("btnAiUndoScript").style.display = "none";
+        $("scriptEditor").value = prev;
+        state.scriptCode = prev;
+        updateScriptGutter();
+        schedulePersistState();
+        showToast("已恢复到 AI 修改前的脚本内容", "warn");
       });
 
       $("btnPreviewCompiledYaml").addEventListener("click", async () => {

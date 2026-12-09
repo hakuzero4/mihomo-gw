@@ -111,24 +111,33 @@ type AdvancedParams struct {
 	LogLevel           string `json:"logLevel"`
 }
 
+type AIConfig struct {
+	Provider string `json:"provider"`
+	BaseURL  string `json:"baseUrl"`
+	APIKey   string `json:"apiKey"`
+	Model    string `json:"model"`
+	UseProxy bool   `json:"useProxy"`
+}
+
 type PanelState struct {
 	Subscriptions        []Subscription  `json:"subscriptions"`
 	CustomNodes          []CustomNode    `json:"customNodes"`
 	CustomNodeGroup      CustomNodeGroup `json:"customNodeGroup"`
 	RegionGroups         []RegionGroup   `json:"regionGroups"`
-	FinalPolicy          string         `json:"finalPolicy"`
-	MainGroupMode        string         `json:"mainGroupMode"`
-	RuleModules          []RuleModule   `json:"ruleModules"`
-	CustomRules          []CustomRule   `json:"customRules"`
-	Hosts                []HostEntry    `json:"hosts"`
-	AdvancedParams       AdvancedParams `json:"advancedParams"`
-	ScriptEnabled        bool           `json:"scriptEnabled"`
-	ScriptSource         string         `json:"scriptSource"`
-	ScriptCode           string         `json:"scriptCode"`
-	ScriptRemoteURL      string         `json:"scriptRemoteUrl"`
-	ScriptRemoteInterval int            `json:"scriptRemoteInterval"`
-	ScriptRemoteSyncedAt string         `json:"scriptRemoteSyncedAt"`
-	ScriptRemoteCode     string         `json:"scriptRemoteCode"`
+	FinalPolicy          string          `json:"finalPolicy"`
+	MainGroupMode        string          `json:"mainGroupMode"`
+	RuleModules          []RuleModule    `json:"ruleModules"`
+	CustomRules          []CustomRule    `json:"customRules"`
+	Hosts                []HostEntry     `json:"hosts"`
+	AdvancedParams       AdvancedParams  `json:"advancedParams"`
+	AIConfig             AIConfig        `json:"aiConfig"`
+	ScriptEnabled        bool            `json:"scriptEnabled"`
+	ScriptSource         string          `json:"scriptSource"`
+	ScriptCode           string          `json:"scriptCode"`
+	ScriptRemoteURL      string          `json:"scriptRemoteUrl"`
+	ScriptRemoteInterval int             `json:"scriptRemoteInterval"`
+	ScriptRemoteSyncedAt string          `json:"scriptRemoteSyncedAt"`
+	ScriptRemoteCode     string          `json:"scriptRemoteCode"`
 }
 
 type SnapshotMeta struct {
@@ -294,6 +303,12 @@ func DefaultState() *PanelState {
 		ScriptRemoteInterval: 86400,
 		ScriptRemoteSyncedAt: "尚未拉取",
 		ScriptRemoteCode:     "// 填写远程脚本 URL 并点击「拉取并预览」\nfunction main(config) {\n  return config;\n}\n",
+		AIConfig: AIConfig{
+			Provider: "openai",
+			BaseURL:  "https://api.openai.com/v1",
+			Model:    "gpt-4o-mini",
+			UseProxy: true,
+		},
 	}
 }
 
@@ -374,6 +389,12 @@ func (s *Store) load() error {
 	}
 	if st.CustomNodeGroup.Tolerance <= 0 {
 		st.CustomNodeGroup.Tolerance = 50
+	}
+	if strings.TrimSpace(st.AIConfig.Provider) == "" {
+		st.AIConfig.Provider = "openai"
+	}
+	if strings.TrimSpace(st.AIConfig.BaseURL) == "" && strings.TrimSpace(st.AIConfig.Model) == "" && strings.TrimSpace(st.AIConfig.APIKey) == "" {
+		st.AIConfig.UseProxy = true
 	}
 	s.state = st
 	_ = s.saveStateLocked()
